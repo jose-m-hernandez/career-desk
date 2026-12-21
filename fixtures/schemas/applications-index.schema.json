@@ -1,0 +1,14 @@
+{
+  "id": "applications-index",
+  "format": "csv",
+  "columns": [
+    {"name": "id", "type": "id"},
+    {"name": "company", "type": "text"},
+    {"name": "role", "type": "text"},
+    {"name": "stage", "type": "text"},
+    {"name": "last_change", "type": "date"},
+    {"name": "link", "type": "text"}
+  ],
+  "extra_columns": false,
+  "notes": "id is opaque, unique, non-empty (A-Za-z0-9 _ -); a trail feed's manifest row names it as application_id. stage is free text. Nothing reads, lists or orders its values."
+}

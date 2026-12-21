@@ -1,0 +1,261 @@
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+from unittest import mock
+
+import support
+from support import ExportCase
+
+from career_desk.contract import Refusal
+from career_desk.loader import ENV_VAR
+from career_desk.page import build_page, render
+
+NOW = datetime.datetime(2099, 6, 1, 12, 0)  # fixture stamps are in 2099
+
+
+class TestPage(ExportCase):
+    def page(self, now=NOW, select=None):
+        text, _ = build_page(self.env(), support.SCHEMA_DIR, now, select)
+        return text
+
+    def edit_manifest(self, edit):
+        path = self.export / "manifest.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        edit(data["feeds"])
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    # state 1: normal; two feeds render
+    def test_normal_two_trail_feeds_render_and_first_with_trail_is_selected(self):
+        text = self.page()
+        self.assertIn("Trail: A4071, Acme Widgets", text)
+        self.assertIn("selected", text)
+        self.assertIn("14 rows", text)
+        self.assertIn("4 rows", text)  # the second trail's count in the Applications column
+        other = self.page(select="A0382")
+        self.assertIn("Trail: A0382, Globex Gadgets", other)
+        self.assertIn("T0104", other)
+        self.assertNotIn("T0014", other)
+
+    def test_order_is_file_order_and_nothing_is_counted_by_stage_or_kind(self):
+        text = self.page()
+        self.assertLess(text.index("Acme Widgets"), text.index("Globex Gadgets"))
+        self.assertLess(text.index("Globex Gadgets"), text.index("Vandelay Bolts"))
+        self.assertLess(text.index("T0001"), text.index("T0014"))
+
+    # state 2: no trail yet
+    def test_no_trail_yet(self):
+        text = self.page(select="A2915")
+        self.assertIn("No trail yet", text)
+        self.assertIn("Trail: A2915, Initech Sprockets", text)
+        self.assertIn("no trail yet", text)  # the column cell
+
+    # state 3: trail without its application
+    def test_orphan_trail_refused_with_rule_name_only(self):
+        self.edit_manifest(lambda f: f[2].__setitem__("application_id", "A9999"))
+        text = self.page()
+        self.assertIn("unknown application_id", text)
+        self.assertIn("Refused.", text)
+        self.assertIn("A9999", text)  # the manifest's own id
+        self.assertNotIn("T0101", text)  # no row of the refused file
+        self.assertIn("Trail: A4071, Acme Widgets", text)  # the other feeds still show
+
+    # state 4: index refused
+    def test_index_refused_shows_no_list_and_no_trail(self):
+        path = self.export / "applications-index.csv"
+        path.write_text(path.read_text(encoding="utf-8").replace("2099-01-03", "03/01/2099", 1), encoding="utf-8")
+        text = self.page()
+        self.assertIn("Refused.", text)
+        self.assertIn("No application list, no trail shown", text)
+        self.assertNotIn("Acme Widgets", text)
+        self.assertNotIn("T0001", text)
+        self.assertNotIn("03/01/2099", text)  # never a cell value
+
+    # state 5: stale
+    def test_stale_is_fourteen_days_from_the_stamp(self):
+        stamp = datetime.datetime(2099, 1, 15, 9, 0)
+        fresh = self.page(now=stamp + datetime.timedelta(days=14))
+        self.assertNotIn("stale, ", fresh)
+        late = self.page(now=stamp + datetime.timedelta(days=18))
+        self.assertIn("stale, 18 d", late)
+        self.assertIn("Acme Widgets", late)  # rows stay
+
+    # state 6: empty export
+    def test_empty_export_names_the_variable(self):
+        (self.export / "manifest.json").unlink()
+        text = self.page()
+        self.assertIn("No feed found", text)
+        self.assertIn(ENV_VAR, text)
+        (self.export / "manifest.json").write_text('{"feeds": []}', encoding="utf-8")
+        self.assertIn("No feed found", self.page())
+
+    def test_one_feed_missing(self):
+        (self.export / "trail-A0382.csv").unlink()
+        text = self.page(select="A0382")
+        self.assertIn("missing", text)
+        self.assertIn("no data", text)
+        self.assertIn("No feed found", text)
+        (self.export / "applications-index.csv").unlink()
+        text = self.page()
+        self.assertIn("No feed found", text)
+        self.assertNotIn("Acme Widgets", text)
+
+    # escaping
+    def test_every_cell_is_escaped(self):
+        path = self.export / "applications-index.csv"
+        path.write_text(path.read_text(encoding="utf-8").replace("Acme Widgets", "<b>Acme</b>", 1), encoding="utf-8")
+        text = self.page()
+        self.assertNotIn("<b>", text)
+        self.assertIn("&lt;b&gt;Acme&lt;/b&gt;", text)
+
+    def test_no_href_no_script_no_remote(self):
+        text = self.page()
+        for banned in ("href=", "<script", "src=", "http://", "@import", "url("):
+            self.assertNotIn(banned, text)
+
+    # a planted extra file is not read
+    def test_planted_file_is_not_read(self):
+        stray = self.export / "stray.csv"
+        stray.write_text("id,company\nZ1,Planted Co\n", encoding="utf-8")
+        (self.export / "unlisted.md").write_text("Planted Words\n", encoding="utf-8")
+        stray.chmod(0o000)
+        try:
+            text = self.page()
+        finally:
+            stray.chmod(0o644)
+        self.assertNotIn("Planted", text)
+        self.assertNotIn("stray", text)
+
+
+class TestRender(ExportCase):
+    def run_cli(self, *args, env=True):
+        environ = {k: v for k, v in os.environ.items() if k != ENV_VAR}
+        environ["PYTHONPATH"] = str(support.ROOT / "src")
+        if env:
+            environ[ENV_VAR] = str(self.export)
+        return subprocess.run([sys.executable, "-m", "career_desk", "render", *args],
+                              env=environ, capture_output=True, text=True)
+
+    def test_unset_variable_fails_loudly_and_writes_nothing(self):
+        out = self.tmp / "out"
+        run = self.run_cli("--out", str(out), env=False)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn(ENV_VAR, run.stderr)
+        self.assertFalse(out.exists())
+
+    def test_writes_exactly_one_file_and_leaves_the_export_alone(self):
+        before = {p.name: support.sha256(p) for p in self.export.rglob("*") if p.is_file()}
+        out = self.tmp / "out"
+        run = self.run_cli("--out", str(out))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual([p.name for p in out.iterdir()], ["index.html"])
+        after = {p.name: support.sha256(p) for p in self.export.rglob("*") if p.is_file()}
+        self.assertEqual(before, after)
+        self.assertIn("Career Desk", (out / "index.html").read_text(encoding="utf-8"))
+
+    def test_out_inside_the_export_is_refused(self):
+        run = self.run_cli("--out", str(self.export / "sub"))
+        self.assertEqual(run.returncode, 2)
+        self.assertFalse((self.export / "sub").exists())
+
+    def test_index_html_that_is_a_symlink_is_refused_and_not_written_through(self):
+        outside = self.tmp / "outside.txt"
+        outside.write_text("keep\n", encoding="utf-8")
+        targets = {"export file": self.export / "trail.csv", "outside file": outside,
+                   "dangling": self.export / "not-there.csv"}
+        for label, link_to in targets.items():
+            with self.subTest(label):
+                out = self.tmp / f"out {label}"
+                out.mkdir()
+                (out / "index.html").symlink_to(link_to)
+                before = support.sha256(link_to) if link_to.exists() else None
+                run = self.run_cli("--out", str(out))
+                self.assertEqual(run.returncode, 2, run.stderr)
+                self.assertIn("index.html", run.stderr)
+                self.assertEqual(support.sha256(link_to) if link_to.exists() else None, before)
+                self.assertTrue((out / "index.html").is_symlink())
+
+    def test_a_plain_existing_index_html_is_overwritten(self):
+        out = self.tmp / "out"
+        out.mkdir()
+        (out / "index.html").write_text("an earlier page\n", encoding="utf-8")
+        run = self.run_cli("--out", str(out))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("Career Desk", (out / "index.html").read_text(encoding="utf-8"))
+
+    def test_index_html_hard_linked_to_an_export_file_leaves_that_file_alone(self):
+        out = self.tmp / "out"
+        out.mkdir()
+        os.link(self.export / "trail.csv", out / "index.html")
+        before = support.sha256(self.export / "trail.csv")
+        run = self.run_cli("--out", str(out))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(support.sha256(self.export / "trail.csv"), before)
+        self.assertIn("Career Desk", (out / "index.html").read_text(encoding="utf-8"))
+        self.assertEqual([p.name for p in out.iterdir()], ["index.html"])
+
+    def test_a_failed_replace_leaves_no_temporary_file(self):
+        out = self.tmp / "out"
+        (out / "index.html").mkdir(parents=True)  # a folder cannot be replaced by a file
+        with self.assertRaises(OSError):
+            render(out, self.env(), support.SCHEMA_DIR, NOW)
+        self.assertEqual([p.name for p in out.iterdir()], ["index.html"])
+
+    def test_a_failed_write_keeps_the_earlier_page_and_leaves_no_temporary_file(self):
+        out = self.tmp / "out"
+        out.mkdir()
+        (out / "index.html").write_text("an earlier page\n", encoding="utf-8")
+        unencodable = chr(0xD800)  # a lone surrogate has no UTF-8 form
+        with mock.patch("career_desk.page.build_page", return_value=(unencodable, self.export)):
+            with self.assertRaises(UnicodeEncodeError):
+                render(out)
+        self.assertEqual((out / "index.html").read_text(encoding="utf-8"), "an earlier page\n")
+        self.assertEqual([p.name for p in out.iterdir()], ["index.html"])
+
+    def test_out_with_a_missing_parent_is_refused_without_the_path(self):
+        run = self.run_cli("--out", str(self.tmp / "nowhere" / "out"))
+        self.assertEqual(run.returncode, 2, run.stderr)
+        self.assertEqual(run.stderr, "refused: --out has a missing parent folder; create it first or name another folder.\n")
+        self.assertFalse((self.tmp / "nowhere").exists())
+        (self.tmp / "nowhere").mkdir()  # control: the same folder with its parent
+        self.assertEqual(self.run_cli("--out", str(self.tmp / "nowhere" / "out")).returncode, 0)
+
+    def test_header_counts_refused_feeds_apart_from_read_ones(self):
+        text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
+        self.assertIn("Source: the export, 3 feeds read. Checked", text)  # control
+        path = self.export / "manifest.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["feeds"][2]["application_id"] = "A9999"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
+        self.assertIn("Source: the export, 2 feeds read, 1 refused. Checked", text)
+
+    def test_clock_times_are_labelled_utc(self):
+        text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
+        self.assertIn("Checked 2099-06-01 12:00 UTC.", text)
+        self.assertIn("<th>As of (UTC)</th>", text)
+        self.assertNotRegex(text, r"(?:Checked|As of|Refused at) [0-9-]{10} [0-9:]{5}(?! UTC)")
+
+    def test_unknown_select_is_refused(self):
+        run = self.run_cli("--out", str(self.tmp / "out"), "--select", "NOPE")
+        self.assertEqual(run.returncode, 2)
+
+    def test_phone_rules_are_in_the_page(self):
+        out = self.tmp / "out"
+        render(out, self.env(), support.SCHEMA_DIR, NOW)
+        text = (out / "index.html").read_text(encoding="utf-8")
+        feeds = text[text.index("<h3>Feeds</h3>"):]
+        self.assertLess(feeds.index("<th>Feed</th>"), feeds.index("<th>State</th>"))
+        self.assertEqual(feeds.index("<th>State</th>") - feeds.index("<th>Feed</th>"), len("<th>Feed</th>"))
+        apps = text[text.index("<h3>Applications</h3>"):]
+        self.assertEqual(apps.index("<th>Stage</th>") - apps.index("<th>Company</th>"), len("<th>Company</th>"))
+        self.assertIn("max-width: 640px", text)
+        self.assertIn("overflow-x: auto", text)
+        self.assertEqual(text.count('class="hint"'), 3)
+
+
+if __name__ == "__main__":
+    import unittest
+    unittest.main()

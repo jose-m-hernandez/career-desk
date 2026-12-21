@@ -1,0 +1,17 @@
+{
+  "id": "vocab",
+  "format": "json",
+  "keys": [
+    {
+      "name": "CLOSED_VOCAB",
+      "type": "str_list"
+    },
+    {
+      "name": "STAGE_VOCAB",
+      "type": "str_list"
+    }
+  ],
+  "extra_keys": false,
+  "description": "The two word lists the export's stage and state words are checked against. The file is just the two lists (no schema_version key).",
+  "notes": "Each list is non-empty, strings only."
+}

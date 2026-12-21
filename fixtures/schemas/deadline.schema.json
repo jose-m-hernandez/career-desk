@@ -1,0 +1,58 @@
+{
+  "id": "deadline",
+  "format": "json",
+  "keys": [
+    {
+      "name": "schema_version",
+      "type": "int"
+    },
+    {
+      "name": "note",
+      "type": "str"
+    },
+    {
+      "name": "hard_date",
+      "type": "date"
+    },
+    {
+      "name": "hard_date_meaning",
+      "type": "str"
+    },
+    {
+      "name": "hard_date_source",
+      "type": "str"
+    },
+    {
+      "name": "working_target",
+      "type": "date"
+    },
+    {
+      "name": "working_target_kind",
+      "type": "str"
+    },
+    {
+      "name": "working_target_meaning",
+      "type": "str"
+    },
+    {
+      "name": "working_target_source",
+      "type": "str"
+    },
+    {
+      "name": "offers_source",
+      "type": "str"
+    },
+    {
+      "name": "owner",
+      "type": "str"
+    },
+    {
+      "name": "updated",
+      "type": "date"
+    }
+  ],
+  "extra_keys": false,
+  "description": "The deadline file, fields as sent by the export producer.",
+  "notes": "hard_date, working_target and updated are real YYYY-MM-DD dates.",
+  "require_version": 1
+}
