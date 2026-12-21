@@ -1,0 +1,24 @@
+{
+  "feeds": [
+    {
+      "name": "applications-index",
+      "file": "applications-index.csv",
+      "schema": "applications-index",
+      "freshness": "2099-01-15T09:00:00Z"
+    },
+    {
+      "name": "trail",
+      "file": "trail.csv",
+      "schema": "trail",
+      "application_id": "A4071",
+      "freshness": "2099-05-06T10:15:00Z"
+    },
+    {
+      "name": "trail-A0382",
+      "file": "trail-A0382.csv",
+      "schema": "trail",
+      "application_id": "A0382",
+      "freshness": "2099-05-07T08:30:00Z"
+    }
+  ]
+}

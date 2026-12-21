@@ -1,0 +1,5 @@
+id,when,kind,evidence,sha256,corrects
+T0101,2099-03-02T09:00:00Z,source,fixture/globex-posting.md,a00ca8b00f595d1835b19e78aa847a7ff1a2337723c3a448876fe7f9f78b4457,
+T0102,2099-03-02T09:30:00Z,decision,fixture/globex-choice.md,a30ac6be1eaa3de2d61dafd3f26049617a84a18e9185d7fae192ee45f84894f7,
+T0103,2099-03-03T11:00:00Z,correction,fixture/globex-choice-2.md,7647c6e79d6b364a1d493d17592b176e07eb8094619d65d5dd5075b8c4fd642e,T0101
+T0104,2099-03-04T15:45:00Z,approval,fixture/globex-approval.md,41e27fab24dd5201df8324abd010f42d2486cdb33ae1d084163b94942284c50e,

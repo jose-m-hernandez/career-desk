@@ -1,0 +1,146 @@
+{
+  "id": "export",
+  "format": "json",
+  "keys": [
+    {
+      "name": "schema_version",
+      "type": "int"
+    },
+    {
+      "name": "roles_funnel",
+      "type": "list"
+    },
+    {
+      "name": "roles_funnel_note",
+      "type": "str"
+    },
+    {
+      "name": "summary",
+      "type": "dict"
+    },
+    {
+      "name": "offer_target",
+      "type": "dict"
+    },
+    {
+      "name": "work_search",
+      "type": "dict"
+    },
+    {
+      "name": "pinned_interviews",
+      "type": "list"
+    },
+    {
+      "name": "pinned_interviews_note",
+      "type": "str"
+    },
+    {
+      "name": "next_actor_note",
+      "type": "str"
+    },
+    {
+      "name": "unsent_applications",
+      "type": "list"
+    },
+    {
+      "name": "unsent_applications_note",
+      "type": "str"
+    },
+    {
+      "name": "source",
+      "type": "str"
+    },
+    {
+      "name": "since",
+      "type": "str"
+    },
+    {
+      "name": "stage_buckets",
+      "type": "dict"
+    },
+    {
+      "name": "applications",
+      "type": "list"
+    },
+    {
+      "name": "roles_without_application",
+      "type": "list"
+    },
+    {
+      "name": "interviews",
+      "type": "list"
+    },
+    {
+      "name": "conversations",
+      "type": "list"
+    },
+    {
+      "name": "generated_at",
+      "type": "str"
+    },
+    {
+      "name": "funnel",
+      "type": "dict"
+    },
+    {
+      "name": "display",
+      "type": "dict"
+    }
+  ],
+  "extra_keys": false,
+  "typed_paths": [
+    {
+      "path": "work_search.weeks[].week_log_rows",
+      "type": "int"
+    }
+  ],
+  "vocab_refs": [
+    {
+      "path": "applications[].first_stage",
+      "vocab": "STAGE_VOCAB"
+    },
+    {
+      "path": "applications[].latest_stage",
+      "vocab": "STAGE_VOCAB"
+    },
+    {
+      "path": "applications[].reached_stage",
+      "vocab": "STAGE_VOCAB"
+    },
+    {
+      "path": "display.roles[].stage",
+      "vocab": "STAGE_VOCAB"
+    },
+    {
+      "path": "stage_buckets{}",
+      "vocab": "STAGE_VOCAB"
+    },
+    {
+      "path": "funnel.reached.counts{}",
+      "vocab": "STAGE_VOCAB"
+    },
+    {
+      "path": "applications[].pipeline_state",
+      "vocab": "CLOSED_VOCAB"
+    },
+    {
+      "path": "roles_without_application[].pipeline_state",
+      "vocab": "CLOSED_VOCAB"
+    },
+    {
+      "path": "display.roles[].pipeline_state",
+      "vocab": "CLOSED_VOCAB"
+    },
+    {
+      "path": "applications[].closed_as",
+      "vocab": "STAGE_VOCAB"
+    },
+    {
+      "path": "applications[].bucket",
+      "values_of": "stage_buckets"
+    }
+  ],
+  "description": "The export, schema 1, as sent by the export producer. Top-level keys and types, plus typed_paths (a path that must hold the named type wherever it appears; week_log_rows is a row count, an integer); other inner shapes are not checked yet. vocab_refs name where a stage or state word may appear (path: a[] is each list item, a{} is each key of an object); each word found there must be in the named list of the vocab feed, or the export is refused by rule 'vocab'. An empty string is allowed.",
+  "notes": "The Desk's code lists no stage or state word; the vocab feed does. closed_as is a STAGE_VOCAB word (or empty). bucket is no vocabulary word: it must be a value that appears in the feed's own stage_buckets (values_of).",
+  "require_version": 1
+}
