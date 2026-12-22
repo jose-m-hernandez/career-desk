@@ -22,11 +22,26 @@ names the rule. On the page it does not name the contents of any cell.
   contains `..`, or leaves the export folder through a symlink.
 - **On the page, a refusal names a rule, not the contents of any cell.** The
   page prints a fixed rule name such as `unknown application_id`, not the cell
-  that broke it. What the manifest itself says (feed name, file, schema and
-  application id) is shown as written, escaped. (Some command-line messages do
-  quote the offending value.)
+  that broke it. A command-line refusal of a feed quotes no cell and no header
+  name either.
+- **A manifest word is shown only in a fixed shape.** The page names a feed as
+  the command line does. It shows a schema id only when that schema loaded, an
+  application id only when it is a capital letter and four to six digits, and a
+  file name only when it is `trail-<that id>.csv` for a trail, or
+  `<schema id>.<format>` for any other feed whose schema loaded. Otherwise the
+  cell reads `not shown`.
 - **A missing feed is never a zero.** The page says "No feed found" and shows
-  no number for it.
+  no number for it. When the manifest names no steps feed at all, the
+  Application steps panel says "No applications feed delivered."
+- **The Application steps panel draws no id from its feed and names no file.**
+  An application the index does not list is shown by its place in the feed
+  ("Application 3, not in the index"). `dump` likewise gives that place and no
+  id in `application_steps`. When no index was read, the heading is the place
+  alone ("Application 3") and `dump` gives `in_index` as `null`.
+- **A steps feed is checked all the way down.** Every object in it is closed, the
+  step names come from a list in its schema, and one bad entry refuses the whole
+  feed by rule name. For a bad entry, the command-line message names the rule,
+  the feed and the entry's place, never a value from the file.
 - **Read-only.** It never writes to the export, and it refuses an `--out`
   folder inside the export.
 - **A static page.** The test suite checks that the output has no link, no
@@ -58,7 +73,12 @@ Given an export whose manifest has a trail feed naming an application that is
 not in the applications index, the plain read command
 (`python3 -m career_desk`) exits 2 and prints:
 
-    refused: feed 'trail-A0382': unknown application_id (not an id in the applications index); fix the manifest or the index
+    refused: feed 3: unknown application_id
+
+The line names a feed by its manifest name only when that name is exactly one of
+`applications-index`, `trail`, `export`, `vocab`, `deadline` or
+`application-steps`, and otherwise by its place in the manifest: `trail-A0382`
+is not on the list, and it is the third feed.
 
 `render` on the same export exits 0 and writes the page, which shows a
 "Refused." panel for that feed:
@@ -107,10 +127,24 @@ who wants to check the numbers behind the Jobs panels:
 
     PYTHONPATH=src DESK_EXPORT_DIR=fixtures/export-jobs-core python3 -m career_desk dump
 
+When the manifest names a steps feed, `dump` also prints `application_steps`,
+the numbers behind the Application steps panel, and exits 2 if that feed is
+refused or lists no application:
+
+    PYTHONPATH=src DESK_EXPORT_DIR=fixtures/export-steps python3 -m career_desk dump
+
 `dump` needs an export that holds the jobs feed (the shipped `fixtures/export`
 does not; `fixtures/export-jobs-core` does). `fixtures/export-jobs` is refused,
 because its `week_log_rows` holds lists where the schema wants an integer (the
 tests correct a copy before using it).
+
+The "Jobs: stage funnel" panel draws the export's role funnel. From 1024px wide it
+shows a column for each stage with a count above 0, bands on a log scale, a mark
+for each live application that has a column, and under each column how many left
+there. A narrower screen shows one row per such stage, with a bar on a log scale
+and how many are live and left there, and no marks. A stage whose count is missing
+or is not a whole number of 0 or more is listed as pending, never shown as 0.
+`fixtures/export-jobs-funnel` is an invented export that fills it.
 
 ## Fixture folders
 
@@ -121,10 +155,12 @@ tests correct a copy before using it).
 | `export` | The Applications and Trail panels. |
 | `export-jobs-core` | The Jobs panels from the jobs feed. No pinned interview or unsent application, and no deadline panel. |
 | `export-jobs-rail` | The same panels as `export-jobs-core`, with other counts; for the rail and funnel tests. |
+| `export-jobs-funnel` | The Jobs panels from the jobs feed, with a role funnel and live applications that fill the stage funnel panel; no deadline panel. |
 | `export-jobs-deadline` | The Jobs panels, with one pinned interview, one unsent application and the deadline panel. |
 | `export-jobs-page` | As `export-jobs-deadline`, plus a script string that must be escaped and amount-shaped text withheld from the Jobs panels. |
 | `export-jobs-processes` | As `export-jobs-deadline`, plus amount-shaped text withheld from the Jobs panels; for the tests of the `processes` rows, which `dump` prints and the page does not draw. |
 | `export-jobs` | Refused on purpose (see above): no Jobs numbers, and its deadline is not shown. |
+| `export-steps` | The Application steps panel: three applications, one of them not in its index. Its Jobs panels are those of `export-jobs-core`. |
 
 The deadline panel fills from `export-jobs-deadline`, `export-jobs-page` and
 `export-jobs-processes`.
@@ -139,7 +175,10 @@ The deadline panel fills from `export-jobs-deadline`, `export-jobs-page` and
 - **A schema** is the description, shipped in `fixtures/schemas`, of what a
   feed must hold to pass its check.
 - **The sender** is whatever tool produced the export.
-- **An application** is a job application: one row of the applications index.
+- **An application** is a job application: one row of the applications index,
+  or one entry of the steps feed.
+- **The steps feed** is the file that lists, for each application, its steps,
+  its résumé and letter versions, and whether it was sent.
 - **A trail** is the dated steps of one application.
 - **The view model** is the numbers computed from the export that the Jobs
   panels show. The Jobs panels are the page's sections titled "Jobs".
@@ -153,7 +192,12 @@ The deadline panel fills from `export-jobs-deadline`, `export-jobs-page` and
 
 - `src/career_desk/loader.py` reads the manifest and the feeds it names.
 - `src/career_desk/contract.py` checks a feed against its schema.
+- `src/career_desk/steps.py` checks everything below the top level of the steps
+  feed and builds its view; `steps_page.py` draws the Application steps panel.
 - `src/career_desk/page.py` and `jobs_page.py` write the static page.
+- `src/career_desk/funnel.py` works out the stage funnel's counts, percents and
+  positions from the view model; it writes no HTML.
+- `src/career_desk/funnel_page.py` draws the stage funnel panel.
 - `src/career_desk/jobs_core.py` builds the Jobs view model from the parsed
   export; it reads no file and takes its clock from the export.
 - `src/career_desk/panels.py` copies from the export the blocks shown as given

@@ -3,6 +3,8 @@
 Read-only on the export. Writes one file, <out>/index.html. No script, no
 remote file, no href: a link is drawn as text. Every cell is escaped. Stage
 and kind are printed as given: never counted, grouped, coloured or sorted.
+Names (company, role, employer, title) and evidence are each isolated in <bdi>,
+so a right-to-left value cannot reorder the text around it.
 """
 
 import argparse
@@ -13,14 +15,15 @@ import secrets
 import sys
 from pathlib import Path
 
-from .contract import Refusal
+from .contract import _OPAQUE_ID, Refusal
 from .loader import ENV_VAR, EXPORT_SCHEMA, INDEX_SCHEMA, TRAIL_SCHEMA, VOCAB_SCHEMA, export_dir, read_export
 
 STALE_DAYS = 14
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
+_NOT_SHOWN = "not shown"  # what a cell says when a manifest word is not in its closed shape
 
 _CSS = """
-:root { color-scheme: light; --background: oklch(0.992 0 0); --foreground: #222222; --subtle: #6d6d6d; --rule: oklch(0.922 0 0); --muted: oklch(0.97 0 0); --stale: oklch(0.46 0.17 300); --late: #b42318; --ok: #1a7f37; }
+:root { color-scheme: light; --background: oklch(0.992 0 0); --foreground: #222222; --subtle: #6d6d6d; --rule: oklch(0.922 0 0); --muted: oklch(0.97 0 0); --stale: oklch(0.46 0.17 300); --late: #b42318; --ok: #1a7f37; --card: oklch(1 0 0); --diagram-edge: oklch(0.556 0 0); }
 body { font: 14px/21px system-ui, sans-serif; color: var(--foreground); background: var(--background); margin: 0; padding: 32px 16px; }
 main { max-width: 1152px; margin: 0 auto; }
 h1 { font-size: 20px; line-height: 28px; font-weight: 500; margin: 0 0 4px; }
@@ -49,6 +52,60 @@ tr.sel td { background: var(--muted); font-weight: 500; }
 .tag.corr, .tag.pick { color: var(--foreground); border-color: var(--foreground); }
 .linkish { text-decoration: underline; text-underline-offset: 2px; }
 .empty { border: 1px solid var(--rule); border-radius: 8px; padding: 16px; margin-top: 16px; }
+.app { border-top: 1px solid var(--rule); padding-top: 12px; margin-top: 12px; min-width: 0; overflow-wrap: anywhere; }
+h4 { font-size: 14px; line-height: 21px; font-weight: 500; margin: 0 0 4px; }
+.steps { list-style: none; margin: 0 0 8px; padding: 0; }
+.steps li { margin: 0 0 6px; }
+.mark { display: inline-block; min-width: 34px; border: 1px solid; border-radius: 4px; padding: 0 6px; font-size: 12px; text-align: center; }
+.mark.done { color: var(--ok); }
+.mark.left { color: var(--subtle); border-style: dashed; }
+/* Stage funnel (funnel_page.py): narrow rows by default, the grid from 1024px up. */
+.fx-wide, .fx-wideonly { display: none; }
+/* The note's words: narrow rows say bar width; the grid from 1024px up says band height (funnel_page.py). */
+.fx-bandword { display: none; }
+.fx-wide { margin-top: 8px; }
+.fx-cell { display: flex; min-width: 0; padding: 0 8px 4px 0; }
+.fx-card { flex: 1; min-width: 0; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; padding: 10px; }
+.fx-label { min-width: 0; font-size: 12px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.fx-n { font-size: 20px; line-height: 28px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.fx-note { font-size: 11px; line-height: 16px; color: var(--subtle); overflow-wrap: anywhere; }
+.fx-side { font-size: 11px; line-height: 16px; color: var(--subtle); text-align: right; padding: 6px 8px 0 0; }
+.fx-head { align-self: end; text-align: left; }
+.fx-ruler { position: relative; height: 300px; font-size: 11px; line-height: 16px; color: var(--subtle); }
+.fx-tick { position: absolute; right: 8px; transform: translateY(-50%); }
+.fx-col { position: relative; min-width: 0; border-left: 1px solid var(--rule); }
+.fx-last { border-right: 1px solid var(--rule); }
+.fx-plot { height: 300px; }
+.fx-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.fx-lines { fill: none; stroke: var(--rule); stroke-width: 1px; }
+/* Grid lines below the centre: the same ink at half opacity, so the upper ones read as the ruler's. */
+.fx-lines-low { stroke-opacity: 0.5; }
+.fx-band { fill: color-mix(in oklab, var(--foreground) 10%, var(--card)); }
+.fx-edge { fill: none; stroke: var(--diagram-edge); stroke-width: 1.5px; }
+.fx-mark, .fx-dot { position: absolute; display: block; background: var(--foreground); }
+/* One ink, four shapes, numbered by the channel group's position. Each is centred on its point. */
+.fx-s0 { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; }
+.fx-s1 { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; }
+.fx-s2 { width: 11px; height: 10px; margin: -5px 0 0 -5.5px; clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.fx-s3 { width: 8px; height: 8px; margin: -4px 0 0 -4px; transform: rotate(45deg); }
+.fx-exits { min-height: 48px; padding: 4px 8px 8px 6px; }
+.fx-chip { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 4px; margin-bottom: 3px; border: 1px solid var(--diagram-edge); border-radius: 4px; padding: 0 5px; font-size: 11px; line-height: 18px; color: var(--subtle); }
+.fx-chip-n { font-weight: 500; color: var(--foreground); }
+.fx-total { min-width: 0; border-top: 1px solid var(--foreground); padding: 6px 8px 0 6px; }
+.fx-row { border-top: 1px solid var(--rule); padding: 10px 0; }
+.fx-line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.fx-bar { box-sizing: border-box; height: 14px; margin: 4px auto; border: 1.5px solid var(--diagram-edge); background: color-mix(in oklab, var(--foreground) 10%, var(--card)); }
+.fx-legend { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 8px 0; font-size: 13px; line-height: 20px; color: var(--subtle); }
+.fx-item { display: inline-flex; align-items: center; gap: 8px; }
+.fx-swatch { position: relative; display: inline-block; width: 12px; height: 12px; }
+.fx-swatch .fx-dot { left: 50%; top: 50%; }
+@media (min-width: 1024px) {
+  .fx-wide { display: grid; }
+  .fx-wideonly { display: block; }
+  .fx-narrow { display: none; }
+  .fx-barword { display: none; }
+  .fx-bandword { display: inline; }
+}
 @media (max-width: 640px) {
   body { padding: 24px 12px; }
   .panel { padding: 12px; }
@@ -63,6 +120,32 @@ tr.sel td { background: var(--muted); font-weight: 500; }
 def e(value):
     """Escape one cell. Every value that reaches the page goes through here."""
     return html.escape("" if value is None else str(value), quote=True)
+
+
+def isolate(value):
+    """Escape a name or evidence value, then isolate its writing direction."""
+    return f"<bdi>{e(value)}</bdi>"
+
+
+def _app_id(entry):
+    """The manifest's application_id, shown only when it is id-shaped."""
+    value = entry.application_id
+    return value if value and _OPAQUE_ID.fullmatch(value) else _NOT_SHOWN
+
+
+def _schema_id(entry):
+    """The manifest's schema id, shown only when that schema loaded."""
+    return entry.schema if entry.schema_doc is not None else _NOT_SHOWN
+
+
+def _file(entry):
+    """The manifest's file name, shown only when it is the one name its feed may have."""
+    if entry.schema == TRAIL_SCHEMA:
+        app = _app_id(entry)
+        ok = app != _NOT_SHOWN and entry.file == f"trail-{app}.csv"
+    else:
+        ok = entry.schema_doc is not None and entry.file == f"{entry.schema}.{entry.schema_doc.get('format')}"
+    return entry.file if ok else _NOT_SHOWN
 
 
 def _parse_stamp(stamp):
@@ -92,7 +175,7 @@ def _stale_days(stamp, now):
 def _apply_freshness(entries):
     for entry in entries:
         if entry.state == "ok" and _parse_stamp(entry.freshness) is None:
-            entry.fail("refused", Refusal(f"feed {entry.name!r}: freshness stamp is not UTC ISO-8601", "freshness"))
+            entry.fail("refused", Refusal(f"{entry.label}: freshness", "freshness"))
 
 
 def _refuse_unchecked_words(entries):
@@ -101,7 +184,7 @@ def _refuse_unchecked_words(entries):
         return
     for entry in entries:
         if entry.schema == EXPORT_SCHEMA and entry.state == "ok" and entry.schema_doc.get("vocab_refs"):
-            entry.fail("refused", Refusal(f"feed {entry.name!r}: its vocab feed has no readable freshness stamp", "freshness"))
+            entry.fail("refused", Refusal(f"{entry.label}: freshness", "freshness"))
 
 
 def _td(value, cls=""):
@@ -149,10 +232,10 @@ def _feeds_panel(entries, now):
         else:
             state = '<td class="ok">fresh</td>'
             as_of = f'<td class="nw">{e(_shown(entry.freshness))}</td>'
-        app = f'<td class="mono">{e(entry.application_id)}</td>' if entry.schema == TRAIL_SCHEMA and entry.application_id else '<td class="dim">none</td>'
+        app = f'<td class="mono">{e(_app_id(entry))}</td>' if entry.schema == TRAIL_SCHEMA and entry.application_id else '<td class="dim">none</td>'
         rows.append(
-            f"<tr>{_td(entry.name)}{state}{app}"
-            f"{_td(entry.file, 'mono brk')}{_td(entry.schema, 'mono')}{as_of}</tr>"
+            f"<tr>{_td(entry.label)}{state}{app}"
+            f"{_td(_file(entry), 'mono brk')}{_td(_schema_id(entry), 'mono')}{as_of}</tr>"
         )
     table = _table(["Feed", "State", "Application", "File", "Schema", "As of (UTC)"], rows,
                    "Scroll sideways for the file, schema and as-of columns.")
@@ -194,26 +277,26 @@ def _apps_panel(index, trail_by_app, selected, now):
         tag = ' <span class="tag pick">selected</span>' if is_sel else ""
         tr_open = '<tr class="sel">' if is_sel else "<tr>"
         rows.append(
-            f'{tr_open}{_td(row["id"], "mono")}<td>{e(row["company"])}{tag}</td>'
-            f'{_td(row["stage"])}{_td(row["role"])}{_td(row["last_change"], "nw")}{cell}'
+            f'{tr_open}{_td(row["id"], "mono")}<td>{isolate(row["company"])}{tag}</td>'
+            f'{_td(row["stage"])}<td>{isolate(row["role"])}</td>{_td(row["last_change"], "nw")}{cell}'
             f'{_td(row["link"], "linkish brk")}</tr>'
         )
     table = _table(["Id", "Company", "Stage", "Role", "Last change", "Trail", "Link"], rows,
                    "Scroll sideways for the trail and link columns.")
-    src = (f"Source: {e(index.file)}, {len(index.rows)} rows. As of {e(_shown(index.freshness))} UTC"
+    src = (f"Source: {e(_file(index))}, {len(index.rows)} rows. As of {e(_shown(index.freshness))} UTC"
            f"{_stale_mark(index, now)}. Stage is printed as the file gives it. One row is selected; its trail is below.")
     return _panel("Applications", src, table)
 
 
 def _trail_panel(entry, selected, now):
-    title = f'Trail: {e(selected["id"])}, {e(selected["company"])}'
+    title = f'Trail: {e(selected["id"])}, {isolate(selected["company"])}'
     if entry is None:
         return _panel(title, f'Source: no trail feed names {e(selected["id"])}.',
                       '<p class="quiet">No trail yet. This is a normal state, not an error: the manifest holds no trail file for this application.</p>')
     if entry.state == "missing":
-        return _panel(title, f"Source: {e(entry.file)}. No feed found.", '<p class="quiet">No feed found.</p>')
+        return _panel(title, f"Source: {e(_file(entry))}. No feed found.", '<p class="quiet">No feed found.</p>')
     if entry.state == "refused":
-        return _panel(title, f"Source: {e(entry.file)}. Refused.", _refused_body(entry.rule))
+        return _panel(title, f"Source: {e(_file(entry))}. Refused.", _refused_body(entry.rule))
     body_rows = []
     for row in entry.rows:
         kind = e(row["kind"])
@@ -223,11 +306,11 @@ def _trail_panel(entry, selected, now):
         check = f'<td class="mono" title="{e(sha)}">{e(sha[:12])}</td>' if sha else '<td class="dim">none</td>'
         body_rows.append(
             f'<tr>{_td(row["id"], "mono")}{kind_cell}{corrects}{_td(_shown(row["when"]), "nw")}'
-            f'{_td(row["evidence"], "brk")}{check}</tr>'
+            f'<td class="brk">{isolate(row["evidence"])}</td>{check}</tr>'
         )
     table = _table(["Id", "Kind", "Corrects", "When (UTC)", "Evidence", "Checksum"], body_rows,
                    "Scroll sideways for the time, evidence and checksum columns.")
-    src = (f"Source: {e(entry.file)}, {len(entry.rows)} rows, in file order. As of {e(_shown(entry.freshness))} UTC"
+    src = (f"Source: {e(_file(entry))}, {len(entry.rows)} rows, in file order. As of {e(_shown(entry.freshness))} UTC"
            f"{_stale_mark(entry, now)}. Structure only: the trail holds ids, kinds, times and checksums; free text is not part of this feed.")
     note = ('<p class="quiet" style="margin-top:8px">Checksum shows its first 12 characters; the full 64 is the cell\'s tooltip. '
             "A row that corrects another names the earlier id in the same file. Evidence is a label; the Desk never opens what it names.</p>")
@@ -240,9 +323,9 @@ def _extra_refusals(entries, selected_id, now_text):
     for entry in entries:
         if entry.schema != TRAIL_SCHEMA or entry.state != "refused" or entry.application_id == selected_id:
             continue
-        who = f": {e(entry.application_id)}" if isinstance(entry.application_id, str) and entry.application_id else ""
+        who = f": {e(_app_id(entry))}" if entry.application_id else ""
         body = _refused_body(entry.rule) + '\n<p class="quiet">The other feeds still show. Fix the export and render again.</p>'
-        panels.append(_panel(f"Trail{who}", f"Source: {e(entry.file)}. Refused at {e(now_text)} UTC.", body))
+        panels.append(_panel(f"Trail{who}", f"Source: {e(_file(entry))}. Refused at {e(now_text)} UTC.", body))
     return panels
 
 
@@ -290,7 +373,7 @@ def build_page(env=None, schema_dir=None, now=None, select=None):
                             '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>'))
         parts.extend(_extra_refusals(entries, None, now_text))
     elif index.state == "refused":
-        parts.append(_panel("Applications", f"Source: {e(index.file)}. Refused at {e(now_text)} UTC.", _refused_body(index.rule)))
+        parts.append(_panel("Applications", f"Source: {e(_file(index))}. Refused at {e(now_text)} UTC.", _refused_body(index.rule)))
         parts.append(_panel("Trail", "Source: the manifest's trail files. Not shown.",
                             '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>'))
     else:
@@ -306,6 +389,8 @@ def build_page(env=None, schema_dir=None, now=None, select=None):
         parts.extend(_extra_refusals(entries, selected["id"] if selected else None, now_text))
     from .jobs_page import jobs_panels  # imported here: jobs_page imports this module's helpers
     parts.extend(jobs_panels(entries, now))
+    from .steps_page import steps_panel  # imported here: steps_page imports this module's helpers
+    parts.append(steps_panel(entries, now))
     return _page(head + '\n<div class="stack">\n' + "\n".join(parts) + "\n</div>"), root
 
 

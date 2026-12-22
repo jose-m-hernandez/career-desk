@@ -1,0 +1,30 @@
+{
+  "id": "application-steps",
+  "format": "json",
+  "keys": [
+    {"name": "schema_version", "type": "int"},
+    {"name": "applications", "type": "list"}
+  ],
+  "extra_keys": false,
+  "require_version": 1,
+  "id_pattern": "[A-Za-z0-9._:-]{1,64}",
+  "step_names": [
+    "posting saved",
+    "employer research",
+    "requirement map",
+    "apply-or-drop verdict",
+    "resume",
+    "resume lines approved",
+    "letter",
+    "letter lines approved",
+    "letter structure",
+    "reader test",
+    "files to send"
+  ],
+  "approval_step_names": [
+    "resume lines approved",
+    "letter lines approved"
+  ],
+  "description": "The steps of each job application, as sent by the export producer.",
+  "notes": "Every object is closed. A name comes from step_names, once per application; an application need not carry them all. unapproved is allowed only on approval_step_names. The sender makes each id fit id_pattern. In versions, day is the day of the latest version."
+}

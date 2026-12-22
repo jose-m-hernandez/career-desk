@@ -4,6 +4,7 @@ Each rule has a control beside it. The read-back test parses index.html and comp
 """
 
 import datetime
+import html
 import json
 import os
 import re
@@ -163,7 +164,7 @@ class TestSections(JobsPageCase):
                 for args in ((), ("dump",)):
                     run = subprocess.run([sys.executable, "-B", "-m", "career_desk", *args], capture_output=True, text=True, env=env)
                     self.assertEqual(run.returncode, 2, run.stderr)
-                    self.assertIn("'vocab'", run.stderr)
+                    self.assertEqual(run.stderr, "refused: vocab: freshness\n")
 
     def test_two_export_feeds_are_refused(self):
         self.manifest(lambda f: f.append(dict(f[0], name="export2")))
@@ -203,6 +204,23 @@ class TestPageRules(JobsPageCase):
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", text)   # control: the planted text reached the page, escaped
         self.assertIn("&lt;script&gt;alert(2)&lt;/script&gt;", text)   # and the deadline feed's
         self.assertIn("Example &amp; &lt;b&gt;company&lt;/b&gt;", text)
+
+    def test_each_company_role_employer_and_title_is_isolated(self):
+        path = self.export / "export.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        model = self.dump()
+        text = self.page()
+        tables = (("Jobs: funnel and live applications", model["jobs_funnel"]["live"], ("company", "role")),
+                  ("Jobs: pinned interviews", doc["pinned_interviews"], ("company",)),
+                  ("Jobs: unsent applications", doc["unsent_applications"], ("employer_canonical", "title_canonical")))
+        for title, rows, keys in tables:
+            values = [r[k] for r in rows for k in keys if r.get(k)]
+            wrapped = re.findall(r"<td><bdi>(.*?)</bdi></td>", support.panel(text, title))
+            with self.subTest(title):
+                self.assertTrue(values)  # control: there is something to wrap
+                shown = [html.escape(v, quote=True) for v in values if "$" not in v]  # a withheld value is a bare dash
+                self.assertEqual(sorted(wrapped), sorted(shown))
+        self.assertNotIn("<bdi>\u2013</bdi>", text)
 
     def test_no_link_image_script_or_external_reference(self):
         text = self.page()
@@ -268,6 +286,100 @@ class TestReadBack(JobsPageCase):
         self.assertEqual(after["summary.total"], str(d["summary"]["total"]))
         for col in d["rail"]:
             self.assertEqual(after[f"rail.{col['key']}"], str(col["count"]), col["key"])
+
+
+class TestManifestWords(JobsPageCase):
+    """The export, deadline and steps rows: a manifest field is drawn only in its closed shape."""
+
+    def fresh(self, fixture="export-jobs-page"):
+        support.use_fixture(self.export, fixture)
+
+    def three(self):
+        return support.three_commands(self, self.export, self.tmp / "out")
+
+    def test_control_unplanted_pages_show_the_file_names(self):
+        for fixture, names in (("export-jobs-page", ("export", "vocab", "deadline")),
+                               ("export-steps", ("export", "vocab", "application-steps"))):
+            with self.subTest(fixture):
+                self.fresh(fixture)
+                runs, page = self.three()
+                self.assertEqual([r.returncode for r in runs], [0, 0, 0], [r.stderr for r in runs])
+                for name in names:
+                    self.assertIn(f'<td class="mono brk">{name}.json</td><td class="mono">{name}</td>', page)
+                self.assertIn("Source: export.json. As of", page)
+                self.assertNotIn("not shown", page)
+
+    def test_one_planted_field_at_a_time_on_the_export_deadline_and_steps_rows(self):
+        shown = {"file": '<td class="mono brk">not shown</td>', "schema": '<td class="mono">not shown</td>',
+                 "freshness": '<td class="nw"></td>'}
+        for fixture, row in (("export-jobs-page", 0), ("export-jobs-page", 2), ("export-steps", 3)):
+            for field in ("name", "file", "schema", "application_id", "freshness"):
+                with self.subTest(fixture=fixture, row=row, field=field):
+                    self.fresh(fixture)
+                    support.edit_row(self.export, row, **{field: support.PLANT})
+                    _, page = self.three()
+                    feeds = support.panel(page, "Feeds")
+                    if field == "name":
+                        self.assertIn(f"<td>feed {row + 1}</td>", feeds)
+                    elif field in shown:
+                        self.assertIn(shown[field], feeds)
+
+    def test_a_planted_file_name_in_every_jobs_panel_that_names_a_file(self):
+        def rename(old, row):
+            new = f"{support.PLANT}.json"
+            (self.export / old).rename(self.export / new)
+            support.edit_row(self.export, row, file=new)
+
+        def document(name, change):
+            path = self.export / name
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            change(doc)
+            path.write_text(json.dumps(doc), encoding="utf-8")
+
+        def export_read():
+            rename("export.json", 0)
+
+        def export_missing():
+            support.edit_row(self.export, 0, file=f"{support.PLANT}.json")
+
+        def export_refused():
+            rename("export.json", 0)
+            (self.export / f"{support.PLANT}.json").write_text("{}", encoding="utf-8")
+
+        def view_model_refused():
+            document("export.json", lambda d: d["funnel"]["applied"].update(count=d["funnel"]["applied"]["count"] + 1))
+            rename("export.json", 0)
+
+        def deadline_read():
+            rename("deadline.json", 2)
+
+        def deadline_missing():
+            support.edit_row(self.export, 2, file=f"{support.PLANT}.json")
+
+        def deadline_view_refused():
+            document("export.json", lambda d: d["funnel"].pop("offered"))
+            rename("deadline.json", 2)
+
+        def deadline_without_export():
+            (self.export / "export.json").unlink()
+            rename("deadline.json", 2)
+
+        cases = [
+            (export_read, "Jobs: counts", "Source: not shown. As of"),
+            (export_missing, "Jobs", "Source: not shown. No feed found."),
+            (export_refused, "Jobs", "Source: not shown. Refused."),
+            (view_model_refused, "Jobs", "Source: not shown. Refused."),
+            (deadline_read, "Jobs: deadline", "Source: not shown. As of"),
+            (deadline_missing, "Jobs: deadline", "Source: not shown. No feed found."),
+            (deadline_view_refused, "Jobs: deadline", "Source: not shown. Refused."),
+            (deadline_without_export, "Jobs: deadline", "Source: not shown.</p>"),
+        ]
+        for plant, title, line in cases:
+            with self.subTest(plant.__name__):
+                self.fresh()
+                plant()
+                _, page = self.three()
+                self.assertIn(line, support.panel(page, title))
 
 
 class TestFixture(unittest.TestCase):

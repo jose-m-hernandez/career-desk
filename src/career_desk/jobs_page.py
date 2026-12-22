@@ -15,6 +15,7 @@ from . import page as P
 from .contract import Refusal
 from .deadline import Redactions, build_deadline
 from .dump import DEADLINE_SCHEMA
+from .funnel_page import stage_funnel_panel
 from .jobs_core import view_model
 from .loader import EXPORT_SCHEMA
 
@@ -33,6 +34,11 @@ class _Cells:
             return DASH
         shown = self.guard.text(value) if isinstance(value, str) else str(value)
         return P.e(shown) if shown is not None else DASH
+
+    def name(self, value):
+        """A company, role, employer or title: as text, then isolated. A dash is bare."""
+        shown = self.text(value)  # once: each withheld value is counted once
+        return shown if shown == DASH else f"<bdi>{shown}</bdi>"
 
     def ident(self, value):
         """An id keeps digit runs (R-100); anything not id-shaped is tested as text."""
@@ -59,7 +65,7 @@ def _pairs(c, d):
 
 
 def _src(entry, now, extra=""):
-    return f"Source: {P.e(entry.file)}. As of {P.e(P._shown(entry.freshness))} UTC{P._stale_mark(entry, now)}.{extra}"
+    return f"Source: {P.e(P._file(entry))}. As of {P.e(P._shown(entry.freshness))} UTC{P._stale_mark(entry, now)}.{extra}"
 
 
 def _state_panel(title, entry, what):
@@ -67,8 +73,8 @@ def _state_panel(title, entry, what):
     if entry is None:
         return P._no_feed_panel(title, what)
     if entry.state == "missing":
-        return P._panel(title, f"Source: {P.e(entry.file)}. No feed found.", '<p class="quiet">No feed found.</p>')
-    return P._panel(title, f"Source: {P.e(entry.file)}. Refused.", P._refused_body(entry.rule))
+        return P._panel(title, f"Source: {P.e(P._file(entry))}. No feed found.", '<p class="quiet">No feed found.</p>')
+    return P._panel(title, f"Source: {P.e(P._file(entry))}. Refused.", P._refused_body(entry.rule))
 
 
 def _kv_panel(title, src, rows, note=None, hint=None):
@@ -114,9 +120,16 @@ def _rail_panel(model, entry, now, c):
     return P._panel("Jobs: rail", _src(entry, now, " Six columns, left to right; exits count what stopped there."), table)
 
 
+def _chart_panel(model, entry, now, c):
+    # Its own _Cells, not c: the panel below draws the same stage labels and counts any it withholds,
+    # so counting them here too would raise the page's withheld-text figure twice for one label.
+    return stage_funnel_panel(model["jobs_funnel"], _src(entry, now), _Cells())
+
+
 def _funnel_panel(model, entry, now, c):
     f = model["jobs_funnel"]
-    stages = [f'<tr>{_td(c.text(r["stage"]), "nw")}{_keyed("funnel.roles." + str(i), r["count"])}</tr>'
+    # A row with no stage or count key reads as None rather than stopping the render.
+    stages = [f'<tr>{_td(c.text(r.get("stage")), "nw")}{_keyed("funnel.roles." + str(i), r.get("count"))}</tr>'
               for i, r in enumerate(f["roles_funnel"])]
     summary = [
         ("Pursue now", _keyed("funnel.pursue_now", f["pursue_now"])),
@@ -127,7 +140,7 @@ def _funnel_panel(model, entry, now, c):
     live = []
     for r in f["live"]:
         live.append(
-            f'<tr>{_td(c.ident(r["application_id"]), "mono")}{_td(c.text(r["company"]))}{_td(c.text(r["role"]))}'
+            f'<tr>{_td(c.ident(r["application_id"]), "mono")}{_td(c.name(r["company"]))}{_td(c.name(r["role"]))}'
             f'{_td(c.text(r["stage"]))}{_td(c.text(r["last_event_at"]), "nw")}{_td(c.num(r["days_since_last_event"]), "nw")}'
             f'{_td(c.text(r["next_action"]), "brk")}{_td(c.text(r["next_action_date"]), "nw")}</tr>'
         )
@@ -160,7 +173,7 @@ def _work_panel(model, entry, now, c):
 def _pinned_panel(model, entry, now, c):
     rows = [
         f'<tr>{_td(c.text(r.get("date")), "nw")}{_td(c.text(r.get("start_time_pt")), "nw")}{_td(c.text(r.get("kind")))}'
-        f'{_td(c.text(r.get("status")))}{_td(c.text(r.get("company")))}{_td(c.text(r.get("medium")))}</tr>'
+        f'{_td(c.text(r.get("status")))}{_td(c.name(r.get("company")))}{_td(c.text(r.get("medium")))}</tr>'
         for r in model["pinned_interviews"]
     ]
     table = _rows_table(["Date", "Time (PT)", "Kind", "Status", "Company", "Medium"], rows,
@@ -170,7 +183,7 @@ def _pinned_panel(model, entry, now, c):
 
 def _unsent_panel(model, entry, now, c):
     rows = [
-        f'<tr>{_td(c.ident(r.get("role_id")), "mono")}{_td(c.text(r.get("employer_canonical")))}{_td(c.text(r.get("title_canonical")))}'
+        f'<tr>{_td(c.ident(r.get("role_id")), "mono")}{_td(c.name(r.get("employer_canonical")))}{_td(c.name(r.get("title_canonical")))}'
         f'{_td(c.text(r.get("send_state")))}{_td(c.text(r.get("next_action")), "brk")}{_td(c.text(r.get("next_action_date")), "nw")}</tr>'
         for r in model["unsent_applications"]
     ]
@@ -187,12 +200,12 @@ def _deadline_panel(deadlines, export_entry, doc, now):
     if entry.state != "ok":
         return _state_panel(title, entry, "deadline.json")
     if doc is None:
-        return P._panel(title, f"Source: {P.e(entry.file)}.",
+        return P._panel(title, f"Source: {P.e(P._file(entry))}.",
                         '<p class="quiet">Not shown: the deadline needs a readable export, and the export is not readable.</p>')
     try:
         v = build_deadline(entry.rows[0], doc)
     except Refusal as err:
-        return P._panel(title, f"Source: {P.e(entry.file)}. Refused.", P._refused_body(err.rule))
+        return P._panel(title, f"Source: {P.e(P._file(entry))}. Refused.", P._refused_body(err.rule))
     c = _Cells()  # the view already holds its own nulls; nothing to guard again, only to dash
     d, t = v["deadline"], v["targetOfferDate"]
     rows = [
@@ -226,14 +239,14 @@ def jobs_panels(entries, now):
             try:
                 model = view_model(doc)
             except Refusal as err:
-                entry_failed = P._panel("Jobs", f"Source: {P.e(entry.file)}. Refused.", P._refused_body(err.rule))
+                entry_failed = P._panel("Jobs", f"Source: {P.e(P._file(entry))}. Refused.", P._refused_body(err.rule))
                 doc = None
         if model is None:
             parts = [entry_failed or _state_panel("Jobs", entry, "export.json")]
         else:
             c = _Cells()
-            parts = [f(model, entry, now, c) for f in (_counts_panel, _rail_panel, _funnel_panel, _offer_panel,
-                                                       _work_panel, _pinned_panel, _unsent_panel)]
+            parts = [f(model, entry, now, c) for f in (_counts_panel, _rail_panel, _chart_panel, _funnel_panel,
+                                                       _offer_panel, _work_panel, _pinned_panel, _unsent_panel)]
             parts.append(_withheld(c))
     if deadlines:
         parts.append(_deadline_panel(deadlines, entry, doc, now))

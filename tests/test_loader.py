@@ -7,7 +7,7 @@ import sys
 import support
 from support import ExportCase, sha256
 
-from career_desk.contract import Refusal
+from career_desk.contract import Refusal, check_csv
 from career_desk.loader import ENV_VAR, load_export
 
 
@@ -41,6 +41,81 @@ class TestLoader(ExportCase):
                 with self.assertRaises(Refusal):
                     self.load()
 
+    def test_a_looping_symlink_is_refused_without_its_name(self):
+        name = f"{support.PLANT}.csv"
+        (self.export / name).symlink_to(name)
+        self.set_manifest_file(name)
+        (read, render, _), page = support.three_commands(self, self.export, self.tmp / "out")
+        # 3.9 resolve() raises on the loop, so the rule is path; newer Pythons read it as missing
+        self.assertEqual(read.returncode, 2)
+        self.assertIn(read.stderr, ("refused: applications-index: path\n", "refused: applications-index: file missing\n"))
+        self.assertEqual((render.returncode, render.stderr), (0, ""))
+        self.assertIn("Applications", page)
+
+    def assert_manifest_refused(self, run):
+        self.assertEqual((run.returncode, run.stdout), (2, ""))
+        self.assertTrue(run.stderr.startswith("refused: "), run.stderr)
+        self.assertIn("unreadable", run.stderr)
+
+    def test_an_unreadable_feed_is_refused_without_its_name(self):
+        name = f"{support.PLANT}.csv"
+        shutil.copy(self.export / "applications-index.csv", self.export / name)
+        self.set_manifest_file(name)
+        (self.export / name).chmod(0o000)
+        (read, render, _), page = support.three_commands(self, self.export, self.tmp / "out")
+        self.assertEqual((read.returncode, read.stderr), (2, "refused: applications-index: unreadable\n"))
+        self.assertEqual((render.returncode, render.stderr), (0, ""))
+        self.assertIn('rule <span class="mono">unreadable</span>', page)
+
+    def test_an_unreadable_manifest_is_refused_by_rule(self):
+        (self.export / "manifest.json").chmod(0o000)
+        (read, render, dump), page = support.three_commands(self, self.export, self.tmp / "out")
+        self.assert_manifest_refused(read)
+        self.assert_manifest_refused(dump)
+        self.assertEqual((render.returncode, render.stderr), (0, ""))
+        self.assertIn('rule <span class="mono">unreadable</span>', page)
+
+    def test_a_feed_in_an_unsearchable_subfolder_is_refused_without_its_name(self):
+        folder = self.export / support.PLANT
+        folder.mkdir()
+        shutil.copy(self.export / "applications-index.csv", folder / "applications-index.csv")
+        self.set_manifest_file(f"{support.PLANT}/applications-index.csv")
+        folder.chmod(0o000)
+        (read, render, _), page = support.three_commands(self, self.export, self.tmp / "out")
+        # 3.9 is_file() raises here, so the rule is path; newer Pythons read it as missing
+        self.assertEqual(read.returncode, 2)
+        self.assertIn(read.stderr, ("refused: applications-index: path\n", "refused: applications-index: file missing\n"))
+        self.assertEqual((render.returncode, render.stderr), (0, ""))
+        self.assertIn("Applications", page)
+
+    def test_an_unsearchable_export_folder_is_refused_without_its_name(self):
+        export = self.tmp / support.PLANT
+        self.export.rename(export)
+        export.chmod(0o000)
+        (read, render, dump), _ = support.three_commands(self, export, self.tmp / "out")
+        for run in (read, dump):
+            self.assertEqual(run.returncode, 2)
+            # 3.9 is_file() raises on the manifest; newer Pythons read it as missing
+            self.assertRegex(run.stderr, r"^refused: .*(unreadable|manifest\.json is missing)")
+        self.assertEqual((render.returncode, render.stderr), (0, ""))
+
+    def test_an_export_under_an_unsearchable_folder_is_refused_without_its_name(self):
+        parent = self.tmp / support.PLANT
+        parent.mkdir()
+        export = parent / "export"
+        self.export.rename(export)
+        parent.chmod(0o000)
+        out = self.tmp / "out"
+        for args in ((), ("render", "--out", str(out)), ("dump",)):
+            with self.subTest(args=args):
+                run = support.run_desk(export, *args)
+                self.assertNotIn("Traceback", run.stderr)
+                self.assertNotIn(support.PLANT, run.stdout + run.stderr)
+                self.assertEqual((run.returncode, run.stdout), (2, ""))
+                # 3.9 is_dir() raises; newer Pythons say it is not a folder
+                self.assertRegex(run.stderr, r"^refused: .*(unreadable|does not name a folder)")
+        self.assertFalse(out.exists())
+
     # (b) name scan
     def test_b_name_scan_finds_planted_name_and_nothing_else(self):
         self.assertEqual(support.name_scan(self.export), [])
@@ -49,11 +124,23 @@ class TestLoader(ExportCase):
             fh.write("Jordan Whitfield,Analyst,submitted,2099-02-01,https://example.invalid/x/7\n")
         found = support.name_scan(self.export)
         self.assertEqual(found, [("applications-index.csv", 8, "barred name")])
-        # A year other than 2099 is flagged in trail.csv.
-        with (self.export / "trail.csv").open("a", encoding="utf-8") as fh:
+        # A year other than 2099 is flagged in trail-A4071.csv.
+        with (self.export / "trail-A4071.csv").open("a", encoding="utf-8") as fh:
             fh.write("T9999,2099-05-06T10:15:00Z,change,x-2050,,\n")
         found = support.name_scan(self.export)
-        self.assertIn(("trail.csv", 16, "year outside 2099"), found)
+        self.assertIn(("trail-A4071.csv", 16, "year outside 2099"), found)
+
+    def test_b_name_scan_sees_through_accents_on_either_side(self):
+        folder = self.tmp / "scan"
+        folder.mkdir()
+        page = folder / "note.txt"
+        plain, accented = "Jordan Whitfield", "Jord\u00e1n Whitfield"  # invented
+        for barred, held in ((accented, plain), (plain, accented), (accented, accented)):
+            with self.subTest(barred=barred, held=held):
+                page.write_text(f"met {held} today\n", encoding="utf-8")
+                self.assertEqual(support.name_scan(folder, [barred]), [("note.txt", 1, "barred name")])
+        page.write_text("met Jordan Whitmore today\n", encoding="utf-8")  # control
+        self.assertEqual(support.name_scan(folder, [accented]), [])
 
     # (c) manifest is the only door
     def test_c_extra_file_not_read_and_missing_file_fails(self):
@@ -136,7 +223,7 @@ class TestLoader(ExportCase):
         )
         self.assertEqual(run.returncode, 2, run.stderr)
         self.assertEqual(run.stdout, "")
-        self.assertEqual(run.stderr, "refused: feed 'trail': freshness stamp is not UTC ISO-8601\n")
+        self.assertEqual(run.stderr, "refused: trail: freshness\n")
 
     def test_schema_failures_refuse(self):
         csv_path = self.export / "applications-index.csv"
@@ -153,9 +240,9 @@ class TestLoader(ExportCase):
 
     # the trail feed
     def break_trail(self, edit):
-        """Rewrite trail.csv through csv: edit(rows) changes a list of row lists."""
+        """Rewrite trail-A4071.csv through csv: edit(rows) changes a list of row lists."""
         import csv
-        path = self.export / "trail.csv"
+        path = self.export / "trail-A4071.csv"
         with path.open(newline="", encoding="utf-8") as fh:
             rows = list(csv.reader(fh))
         edit(rows)
@@ -164,7 +251,7 @@ class TestLoader(ExportCase):
 
     def restore_trail(self):
         import shutil
-        shutil.copy(support.FIXTURE_EXPORT / "trail.csv", self.export / "trail.csv")
+        shutil.copy(support.FIXTURE_EXPORT / "trail-A4071.csv", self.export / "trail-A4071.csv")
 
     def refused_naming_trail(self):
         with self.assertRaises(Refusal) as ctx:
@@ -216,6 +303,16 @@ class TestLoader(ExportCase):
         self.break_trail(lambda r: r[1].__setitem__(2, "opinion"))
         self.refused_naming_trail()
 
+    def test_trail_j_extra_step_kind_accepted_and_made_up_kind_refused(self):
+        # CTR's eighth kind, extra-step, writes the same columns; its cause is free text that
+        # does not cross into the Desk. A made-up kind is still refused.
+        schema = json.loads((support.SCHEMA_DIR / "trail.schema.json").read_text(encoding="utf-8"))
+        text = (support.ROOT / "fixtures" / "trail-extra-step.csv").read_text(encoding="utf-8")
+        rows = check_csv(text, schema, "trail")
+        self.assertEqual(rows[1]["kind"], "extra-step")
+        with self.assertRaises(Refusal):
+            check_csv(text.replace(",extra-step,", ",opinion,"), schema, "trail")
+
     def test_trail_h_bad_evidence_label_refused(self):
         for bad in ("x" * 81, "a;b"):
             with self.subTest(evidence=bad):
@@ -227,8 +324,7 @@ class TestLoader(ExportCase):
         self.break_trail(lambda r: [row.append("why" if i == 0 else "x") for i, row in enumerate(r)])
         with self.assertRaises(Refusal) as ctx:
             self.load()
-        self.assertIn("unexpected column", str(ctx.exception))
-        self.assertIn("why", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), "trail: unexpected column")  # the header name is not echoed
 
     # the application join
     def edit_manifest(self, edit):
@@ -289,14 +385,14 @@ class TestNotUtf8(ExportCase):
 
     def assert_refused(self, run, feed):
         self.assertEqual(run.returncode, 2, run.stderr)
-        self.assertEqual(run.stderr, f"refused: feed '{feed}': file is not UTF-8 text; ask the sender for a fresh export\n")
+        self.assertEqual(run.stderr, f"refused: {feed}: encoding\n")
 
     def test_read_refuses_by_name(self):
-        self.assert_refused(self.run_cli(self.spoil("export", "trail.csv")), "trail")
+        self.assert_refused(self.run_cli(self.spoil("export", "trail-A4071.csv")), "trail")
 
     def test_render_writes_the_page_with_a_refused_panel_naming_the_rule(self):
         out = self.tmp / "out"
-        run = self.run_cli(self.spoil("export", "trail.csv"), "render", "--out", str(out))
+        run = self.run_cli(self.spoil("export", "trail-A4071.csv"), "render", "--out", str(out))
         self.assertEqual((run.returncode, run.stderr), (0, ""))
         page = (out / "index.html").read_text(encoding="utf-8")
         self.assertIn("Refused.", page)

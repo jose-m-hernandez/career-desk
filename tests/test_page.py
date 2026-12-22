@@ -30,12 +30,12 @@ class TestPage(ExportCase):
     # state 1: normal; two feeds render
     def test_normal_two_trail_feeds_render_and_first_with_trail_is_selected(self):
         text = self.page()
-        self.assertIn("Trail: A4071, Acme Widgets", text)
+        self.assertIn("Trail: A4071, <bdi>Acme Widgets</bdi>", text)
         self.assertIn("selected", text)
         self.assertIn("14 rows", text)
         self.assertIn("4 rows", text)  # the second trail's count in the Applications column
         other = self.page(select="A0382")
-        self.assertIn("Trail: A0382, Globex Gadgets", other)
+        self.assertIn("Trail: A0382, <bdi>Globex Gadgets</bdi>", other)
         self.assertIn("T0104", other)
         self.assertNotIn("T0014", other)
 
@@ -49,7 +49,7 @@ class TestPage(ExportCase):
     def test_no_trail_yet(self):
         text = self.page(select="A2915")
         self.assertIn("No trail yet", text)
-        self.assertIn("Trail: A2915, Initech Sprockets", text)
+        self.assertIn("Trail: A2915, <bdi>Initech Sprockets</bdi>", text)
         self.assertIn("no trail yet", text)  # the column cell
 
     # state 3: trail without its application
@@ -60,7 +60,7 @@ class TestPage(ExportCase):
         self.assertIn("Refused.", text)
         self.assertIn("A9999", text)  # the manifest's own id
         self.assertNotIn("T0101", text)  # no row of the refused file
-        self.assertIn("Trail: A4071, Acme Widgets", text)  # the other feeds still show
+        self.assertIn("Trail: A4071, <bdi>Acme Widgets</bdi>", text)  # the other feeds still show
 
     # state 4: index refused
     def test_index_refused_shows_no_list_and_no_trail(self):
@@ -104,11 +104,37 @@ class TestPage(ExportCase):
 
     # escaping
     def test_every_cell_is_escaped(self):
+        # The index types refuse markup, so the cell carries the allowed characters
+        # HTML cares about. Markup in a manifest field is not drawn at all.
         path = self.export / "applications-index.csv"
-        path.write_text(path.read_text(encoding="utf-8").replace("Acme Widgets", "<b>Acme</b>", 1), encoding="utf-8")
+        path.write_text(path.read_text(encoding="utf-8").replace("Acme Widgets", "O'Acme & Widgets", 1), encoding="utf-8")
+        self.edit_manifest(lambda f: f[1].__setitem__("name", "<b>feed</b>"))
         text = self.page()
+        self.assertNotIn("O'Acme", text)
+        self.assertIn("O&#x27;Acme &amp; Widgets", text)
         self.assertNotIn("<b>", text)
-        self.assertIn("&lt;b&gt;Acme&lt;/b&gt;", text)
+        self.assertNotIn("&lt;b&gt;", text)
+        self.assertIn("<td>feed 2</td>", text)
+
+    def test_right_to_left_names_and_evidence_are_isolated(self):
+        support.use_fixture(self.export, "export-steps")  # an index and a steps feed
+        company = "\u05d3\u05d5\u05d2\u05de\u05d4"  # invented: the Hebrew word for "example"
+        path = self.export / "applications-index.csv"
+        path.write_text(path.read_text(encoding="utf-8").replace("Acme Widgets", company, 1), encoding="utf-8")
+        text = self.page(select="A4071")
+        apps = support.panel(text, "Applications")
+        self.assertIn(f"<td><bdi>{company}</bdi> <span", apps)
+        self.assertIn("<td><bdi>Widget Analyst</bdi></td>", apps)
+        self.assertIn(f"<h3>Trail: A4071, <bdi>{company}</bdi></h3>", text)
+        self.assertIn(f"<h4><bdi>{company}</bdi>, <bdi>Widget Analyst</bdi></h4>", text)
+
+    def test_the_evidence_cell_is_isolated(self):
+        path = self.export / "trail-A4071.csv"
+        shipped = path.read_text(encoding="utf-8").splitlines()
+        cells = shipped[1].split(",")
+        cells[3] = "\u05d3\u05d5\u05d2\u05de\u05d4"
+        path.write_text("\n".join([shipped[0], ",".join(cells), *shipped[2:]]) + "\n", encoding="utf-8")
+        self.assertIn(f'<td class="brk"><bdi>{cells[3]}</bdi></td>', self.page(select="A4071"))
 
     def test_no_href_no_script_no_remote(self):
         text = self.page()
@@ -127,6 +153,116 @@ class TestPage(ExportCase):
             stray.chmod(0o644)
         self.assertNotIn("Planted", text)
         self.assertNotIn("stray", text)
+
+
+class TestManifestWords(ExportCase):
+    """A manifest field is drawn only in its closed shape."""
+
+    def three(self, *render_args):
+        return support.three_commands(self, self.export, self.tmp / "out", *render_args)
+
+    def fresh(self):
+        support.use_fixture(self.export, "export")
+
+    def test_control_unplanted_pages_show_the_manifest_words(self):
+        _, page = self.three()
+        for shown in ('<td class="mono brk">applications-index.csv</td>', '<td class="mono brk">trail-A4071.csv</td>',
+                      '<td class="mono brk">trail-A0382.csv</td>', '<td class="mono">trail</td>', '<td class="mono">A4071</td>',
+                      "Source: applications-index.csv, 6 rows", "Source: trail-A4071.csv, 14 rows",
+                      "<td>applications-index</td>", "<td>trail</td>", "<td>feed 3</td>"):
+            self.assertIn(shown, page)
+        self.assertNotIn("not shown", page)
+
+    def test_one_planted_field_at_a_time_on_the_index_and_a_trail(self):
+        shown = {"file": '<td class="mono brk">not shown</td>', "schema": '<td class="mono">not shown</td>',
+                 "freshness": '<td class="nw"></td>'}
+        for row in (0, 1):
+            for field in ("name", "file", "schema", "application_id", "freshness"):
+                with self.subTest(row=row, field=field):
+                    self.fresh()
+                    support.edit_row(self.export, row, **{field: support.PLANT})
+                    _, page = self.three()
+                    feeds = support.panel(page, "Feeds")
+                    if field == "name":
+                        self.assertIn(f"<td>feed {row + 1}</td>", feeds)
+                    elif field == "application_id":
+                        if row:
+                            self.assertIn('<td class="mono">not shown</td>', feeds)
+                    else:
+                        self.assertIn(shown[field], feeds)
+
+    def test_a_planted_file_name_in_every_panel_that_names_a_file(self):
+        def rename(old, row, new=f"{support.PLANT}.csv"):
+            (self.export / old).rename(self.export / new)
+            support.edit_row(self.export, row, file=new)
+
+        def spoil(name):
+            with (self.export / name).open("a", encoding="utf-8") as fh:
+                fh.write("x\n")
+
+        def index_read():
+            rename("applications-index.csv", 0)
+
+        def index_refused():
+            rename("applications-index.csv", 0)
+            spoil(f"{support.PLANT}.csv")
+
+        def trail_missing():
+            support.edit_row(self.export, 1, file=f"{support.PLANT}.csv")
+
+        def trail_refused():
+            rename("trail-A4071.csv", 1)
+
+        cases = [
+            (index_read, (), "Applications", "Source: not shown, 6 rows."),
+            (index_refused, (), "Applications", "Source: not shown. Refused at"),
+            (trail_missing, ("--select", "A4071"), "Trail: A4071, <bdi>Acme Widgets</bdi>", "Source: not shown. No feed found."),
+            (trail_refused, ("--select", "A4071"), "Trail: A4071, <bdi>Acme Widgets</bdi>", "Source: not shown. Refused."),
+            (trail_refused, ("--select", "A0382"), "Trail: A4071", "Source: not shown. Refused at"),
+        ]
+        for plant, args, title, line in cases:
+            with self.subTest(plant=plant.__name__, args=args):
+                self.fresh()
+                plant()
+                _, page = self.three(*args)
+                self.assertIn(line, support.panel(page, title))
+                self.assertIn('<td class="mono brk">not shown</td>', support.panel(page, "Feeds"))
+
+    def test_a_trail_named_for_an_id_that_is_not_one_shows_neither(self):
+        (self.export / "trail-A4071.csv").rename(self.export / f"trail-{support.PLANT}.csv")
+        support.edit_row(self.export, 1, file=f"trail-{support.PLANT}.csv", application_id=support.PLANT)
+        _, page = self.three()
+        self.assertIn("Source: not shown. Refused at", support.panel(page, "Trail: not shown"))
+        feeds = support.panel(page, "Feeds")
+        self.assertIn('<td class="mono">not shown</td><td class="mono brk">not shown</td>', feeds)
+
+    def test_the_application_id_shape_and_the_file_name_it_allows(self):
+        cell = '<td class="mono">{}</td>'
+        for value, shown in (("A123", "not shown"), ("A1234567", "not shown"), ("a4071", "not shown"),
+                             ("A4071\n", "not shown"), ("A4071 x", "not shown"), ("Z123456", "Z123456"), ("A9999", "A9999")):
+            with self.subTest(value=value):
+                self.fresh()
+                (self.export / "trail-A4071.csv").rename(self.export / f"trail-{value}.csv")
+                support.edit_row(self.export, 1, application_id=value, file=f"trail-{value}.csv")
+                text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
+                self.assertIn(cell.format(shown), support.panel(text, "Feeds"))
+                self.assertIn(f"<h3>Trail: {shown}</h3>", text)
+                if shown == "not shown":
+                    self.assertNotIn(f"trail-{value}.csv", text)
+        self.fresh()  # a good id, another application's file
+        support.edit_row(self.export, 1, file="trail-A9999.csv")
+        text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
+        self.assertNotIn("trail-A9999.csv", text)
+
+    def test_a_file_that_is_not_the_schema_id_and_its_format_is_not_shown(self):
+        for name in ("applications-index.json", "trail.csv", "other.csv"):
+            with self.subTest(name=name):
+                self.fresh()
+                (self.export / "applications-index.csv").rename(self.export / name)
+                support.edit_row(self.export, 0, file=name)
+                text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
+                self.assertIn("Source: not shown, 6 rows.", support.panel(text, "Applications"))
+                self.assertNotIn(name, text)
 
 
 class TestRender(ExportCase):
@@ -163,7 +299,7 @@ class TestRender(ExportCase):
     def test_index_html_that_is_a_symlink_is_refused_and_not_written_through(self):
         outside = self.tmp / "outside.txt"
         outside.write_text("keep\n", encoding="utf-8")
-        targets = {"export file": self.export / "trail.csv", "outside file": outside,
+        targets = {"export file": self.export / "trail-A4071.csv", "outside file": outside,
                    "dangling": self.export / "not-there.csv"}
         for label, link_to in targets.items():
             with self.subTest(label):
@@ -188,11 +324,11 @@ class TestRender(ExportCase):
     def test_index_html_hard_linked_to_an_export_file_leaves_that_file_alone(self):
         out = self.tmp / "out"
         out.mkdir()
-        os.link(self.export / "trail.csv", out / "index.html")
-        before = support.sha256(self.export / "trail.csv")
+        os.link(self.export / "trail-A4071.csv", out / "index.html")
+        before = support.sha256(self.export / "trail-A4071.csv")
         run = self.run_cli("--out", str(out))
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertEqual(support.sha256(self.export / "trail.csv"), before)
+        self.assertEqual(support.sha256(self.export / "trail-A4071.csv"), before)
         self.assertIn("Career Desk", (out / "index.html").read_text(encoding="utf-8"))
         self.assertEqual([p.name for p in out.iterdir()], ["index.html"])
 

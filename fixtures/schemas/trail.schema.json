@@ -2,14 +2,14 @@
   "id": "trail",
   "format": "csv",
   "columns": [
-    {"name": "id", "type": "id"},
+    {"name": "id", "type": "opaque_id"},
     {"name": "when", "type": "utc"},
-    {"name": "kind", "type": "enum", "values": ["decision", "fact-given", "change", "check", "approval", "source", "correction"]},
+    {"name": "kind", "type": "enum", "values": ["decision", "fact-given", "change", "check", "approval", "source", "correction", "extra-step"]},
     {"name": "evidence", "type": "short_label"},
     {"name": "sha256", "type": "sha256"},
     {"name": "corrects", "type": "corrects"}
   ],
   "extra_columns": false,
-  "description": "Structure only: free text does not cross in v1. evidence is a short_label (1 to 80 characters of A-Za-z0-9 space . _ / -; this charset is provisional, the export producer owns the final one), never opened as a path.",
-  "notes": "id is unique. when is UTC ISO-8601 (YYYY-MM-DDTHH:MM:SSZ). corrects is empty or the id of an earlier row. sha256 is empty or 64 lowercase hex. kind is one of the listed values."
+  "description": "Structure only: free text does not cross in v1. evidence is a short_label (1 to 80 characters in NFC, each a letter of any language, an ASCII digit, a space, one of . _ -, or an accent or vowel sign after a letter (at most 4 in a row); the first a letter or digit, the last not a space; no invisible filler and no fullwidth or mathematical letter), never opened as a path.",
+  "notes": "id is a capital letter and 4 to 6 digits, unique. The file is named trail-<application id>.csv. when is UTC ISO-8601 (YYYY-MM-DDTHH:MM:SSZ). corrects is empty or the id of an earlier row. sha256 is empty or 64 lowercase hex. kind is one of the listed values."
 }
