@@ -8,4 +8,4 @@ A read-only desk: it checks exported feeds against schemas and writes one static
 - All fixtures and test inputs are invented (made-up companies, dates in 2099). Keep them so.
 - No personal data, real names, employer names or real figures in the repo, a test or a commit.
 - A few test inputs look alarming on purpose (a script string, amount-shaped text); each is a deliberate check.
-- On the page, a refusal names a rule, not the contents of any cell; an application id from the manifest is shown as written, escaped.
+- On the page, a refusal names a rule, not the contents of any cell; an application id from the manifest is shown only when it is id-shaped (a capital letter and 4 to 6 digits), otherwise the cell reads `not shown`.

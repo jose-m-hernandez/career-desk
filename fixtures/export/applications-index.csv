@@ -1,7 +1,7 @@
 id,company,role,stage,last_change,link
-A4071,Acme Widgets,Widget Analyst,submitted,2099-01-03,https://example.invalid/acme/1
-A0382,Globex Gadgets,Gadget Lead,interview,2099-01-05,https://example.invalid/globex/2
-A2915,Initech Sprockets,Sprocket Planner,drafting,2099-01-07,https://example.invalid/initech/3
-A6630,Umbrella Gears,Gear Coordinator,closed,2099-01-09,https://example.invalid/umbrella/4
-A1847,Hooli Cogs,Cog Reviewer,screening,2099-01-11,https://example.invalid/hooli/5
+A4071,Acme Widgets,Widget Analyst,applied,2099-01-03,https://example.invalid/acme/1
+A0382,Globex Gadgets,Gadget Lead,technical,2099-01-05,https://example.invalid/globex/2
+A2915,Initech Sprockets,Sprocket Planner,pursue,2099-01-07,https://example.invalid/initech/3
+A6630,Umbrella Gears,Gear Coordinator,closed_by_owner,2099-01-09,https://example.invalid/umbrella/4
+A1847,Hooli Cogs,Cog Reviewer,recruiter_screen,2099-01-11,https://example.invalid/hooli/5
 A5524,Vandelay Bolts,Bolt Manager,offer,2099-01-13,https://example.invalid/vandelay/6

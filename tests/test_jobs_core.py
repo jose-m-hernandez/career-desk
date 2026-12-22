@@ -228,7 +228,7 @@ class TestDump(unittest.TestCase):
                 manifest["feeds"][i]["freshness"] = "yesterday"
                 path.write_text(json.dumps(manifest), encoding="utf-8")
                 r = self.run_dump(CORE, env)
-                line = f"refused: feed '{name}': freshness stamp is not UTC ISO-8601\n"
+                line = f"refused: {name}: freshness\n"
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", line))
                 plain = subprocess.run([sys.executable, "-B", "-m", "career_desk"], capture_output=True, text=True,
                                        env=dict(os.environ, PYTHONPATH=str(ROOT / "src"), **env), cwd=str(ROOT))

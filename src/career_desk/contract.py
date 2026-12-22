@@ -5,18 +5,39 @@ import datetime
 import io
 import json
 import re
+import unicodedata
 
-_UTC = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
-_HEX64 = re.compile(r"^[0-9a-f]{64}$")
-# Closed charset for an id (trail row id, application id). Opaque text.
-_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$")
+# Every pattern is ASCII and is used with fullmatch: a trailing newline is refused.
+# Only the two label types take letters beyond ASCII (_label_ok, below).
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_UTC = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+# An id (trail row id, application id), minted by the sender.
+_OPAQUE_ID = re.compile(r"[A-Z][0-9]{4,6}")
+# A company or role (name_label) and an evidence cell (short_label) take letters of
+# any language. It is an allow list: letters, ASCII digits, the type's punctuation,
+# and accents and vowel signs (marks) that follow a letter.
+# The punctuation beyond ASCII is the curly apostrophe, the en dash and the em dash.
+_NAME_PUNCT = frozenset(" ._/-&,'()+") | {chr(0x2019), chr(0x2013), chr(0x2014)}
+_SHORT_PUNCT = frozenset(" ._-")
+_LABEL_MAX = 80
+_MARKS_MAX = 4  # in a row; more stack up over the neighbouring lines
+# Characters Unicode files as letters or marks that draw as nothing, or as another letter.
+_INVISIBLE = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x3164, 0x3164),
+              (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF))
+_LOOKALIKE = ((0xFF00, 0xFFEF), (0x1D400, 0x1D7FF))
+# https, a host of two or more labels (the last starts with a letter), no port.
+_URL = re.compile(r"https://(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*(?:/[!-~]*)?")
+_URL_BARRED = frozenset("?#@\\")
+_URL_MAX = 300
 
 
 class Refusal(Exception):
-    """The run must stop. The message says what to do.
+    """The run must stop. The message says what was refused.
 
     rule is a short fixed name for the broken rule. It never holds a cell
-    value, so a page can print it and nothing else.
+    value, so a page can print it and nothing else. A message never holds a
+    cell value or a header name either.
     """
 
     def __init__(self, message, rule="refused"):
@@ -24,49 +45,54 @@ class Refusal(Exception):
         self.rule = rule
 
 
+def _refuse(where, rule):
+    raise Refusal(f"{where}: {rule}", rule)
+
+
 def check_csv(text, schema, label):
     """Return a list of row dicts, or raise Refusal.
 
-    Checks: every schema column present, no extra column, date columns hold
-    a real YYYY-MM-DD date. Text columns are opaque. Type "id" is non-empty,
-    a closed charset, and unique in the file; "utc" is YYYY-MM-DDTHH:MM:SSZ;
-    "sha256" is empty or 64 lowercase hex; "corrects" is empty or the id of an
-    EARLIER row. A column's type is its schema's say; the Desk lists no kind
-    and no stage name.
+    Checks: every schema column present, no extra column, and each cell has its
+    column's type. Every type is closed (CSV_TYPES): "opaque_id" is unique in
+    the file; "corrects" is empty or the id of an EARLIER row; "enum" takes the
+    values its schema lists, and the Desk's code lists none.
     """
     wanted = [c["name"] for c in schema["columns"]]
     types = {c["name"]: c["type"] for c in schema["columns"]}
     columns = {c["name"]: c for c in schema["columns"]}
-    reader = csv.reader(io.StringIO(text))
     try:
-        header = next(reader)
-    except StopIteration:
-        raise Refusal(f"{label}: file is empty; ask the sender for a fresh export", "empty file")
+        records = list(csv.reader(io.StringIO(text)))
+    except csv.Error:  # a cell over the module's field limit, say
+        _refuse(label, "csv")
+    if not records:
+        _refuse(label, "empty file")
+    header = records[0]
     missing = [n for n in wanted if n not in header]
     extra = [n for n in header if n not in wanted]
     if missing:
-        raise Refusal(f"{label}: missing column(s) {missing}; fix the export or the schema", "missing column")
+        _refuse(label, "missing column")
     if extra and not schema.get("extra_columns", False):
-        raise Refusal(f"{label}: unexpected column(s) {extra}; fix the export or the schema", "unexpected column")
+        _refuse(label, "unexpected column")
     if len(set(header)) != len(header):
-        raise Refusal(f"{label}: a column name repeats; fix the export", "repeated column")
+        _refuse(label, "repeated column")
     rows = []
     seen = set()
-    for number, fields in enumerate(reader, start=2):
+    for number, fields in enumerate(records[1:], start=2):
         if not fields:
             continue
+        where = f"{label}: line {number}"
         if len(fields) != len(header):
-            raise Refusal(f"{label}: line {number} has {len(fields)} fields, expected {len(header)}", "field count")
+            _refuse(where, "field count")
         row = dict(zip(header, fields))
         for name, kind in types.items():
             if kind == "date":
-                _check_date(row[name], f"{label}: line {number} column {name}")
+                _check_date(row[name], where)
             elif kind == "enum":
-                _check_enum(row[name], f"{label}: line {number} column {name}", columns[name])
-            elif kind in _TYPED:
-                _TYPED[kind](row[name], f"{label}: line {number} column {name}", seen)
+                _check_enum(row[name], where, columns[name])
+            else:
+                _TYPED[kind](row[name], where, seen)
         for name, kind in types.items():
-            if kind == "id":
+            if kind == "opaque_id":
                 seen.add(row[name])
         rows.append(row)
     return rows
@@ -81,41 +107,37 @@ def check_json(text, schema, label):
     Checks: the text is JSON and an object; every schema key present; no extra
     key unless the schema allows it; each key has its schema type (a bool is
     not an int); each typed_paths entry (a vocab-style path) holds its type wherever it appears; require_version, when the schema has it, equals the feed's
-    schema_version. Messages name a rule and a key from the SCHEMA, never a
-    value from the feed.
+    schema_version. Messages name the feed and a rule, never a value from the
+    feed.
     """
     try:
         doc = json.loads(text)
     except ValueError:
-        raise Refusal(f"{label}: file is not JSON; ask the sender for a fresh export", "json")
+        _refuse(label, "json")
     if not isinstance(doc, dict):
-        raise Refusal(f"{label}: JSON top level is not an object; ask the sender for a fresh export", "json")
+        _refuse(label, "json")
     wanted = {k["name"]: k["type"] for k in schema["keys"]}
-    missing = [n for n in wanted if n not in doc]
-    if missing:
-        raise Refusal(f"{label}: missing key(s) {missing}; fix the export or the schema", "missing key")
+    if any(n not in doc for n in wanted):
+        _refuse(label, "missing key")
     if len(doc) != len(wanted) and not schema.get("extra_keys", False):
-        raise Refusal(f"{label}: unexpected key(s) in the file; fix the export or the schema", "unexpected key")
+        _refuse(label, "unexpected key")
     for name, kind in wanted.items():
         value = doc[name]
         if kind == "date":
             if not isinstance(value, str):
-                raise Refusal(f"{label}: key {name!r} is not a date string; fix the export", "type")
-            try:
-                _check_date(value, f"{label}: key {name!r}")
-            except Refusal:
-                raise Refusal(f"{label}: key {name!r} is not a YYYY-MM-DD date; fix the export", "date")
+                _refuse(label, "type")
+            _check_date(value, label)
         elif kind == "str_list":
             if not isinstance(value, list) or not value or not all(isinstance(v, str) for v in value):
-                raise Refusal(f"{label}: key {name!r} is not a non-empty list of strings; fix the export", "type")
+                _refuse(label, "type")
         elif isinstance(value, bool) or not isinstance(value, _JSON_TYPES[kind]):
-            raise Refusal(f"{label}: key {name!r} is not of type {kind}; fix the export", "type")
+            _refuse(label, "type")
     for ref in schema.get("typed_paths", []):
         for value in _walk(doc, ref["path"]):
             if isinstance(value, bool) or not isinstance(value, _JSON_TYPES[ref["type"]]):
-                raise Refusal(f"{label}: the value at {ref['path']} is not of type {ref['type']}; fix the export", "type")
+                _refuse(label, "type")
     if "require_version" in schema and doc["schema_version"] != schema["require_version"]:
-        raise Refusal(f"{label}: schema_version is not the one this Desk reads ({schema['require_version']}); ask for a matching export", "schema_version")
+        _refuse(label, "schema_version")
     return [doc]
 
 
@@ -151,74 +173,121 @@ def check_vocab(doc, schema, vocab_doc, label):
         if "values_of" in ref:
             source = doc.get(ref["values_of"])
             allowed = {v for v in source.values() if isinstance(v, str)} if isinstance(source, dict) else set()
-            listname = f"the values of {ref['values_of']}"
         else:
             allowed = set(vocab_doc.get(ref["vocab"], []))
-            listname = f"{ref['vocab']} of the vocab feed"
         for word in _walk(doc, ref["path"]):
             if word == "":
                 continue
             if not isinstance(word, str) or word not in allowed:
-                raise Refusal(f"{label}: a word at {ref['path']} is not in {listname}; the sender adds it first", "vocab")
+                _refuse(label, "vocab")
 
 
 def _check_date(value, where):
     # fromisoformat is lenient in newer Pythons; insist on the plain form.
-    ok = len(value) == 10 and value[4] == "-" and value[7] == "-"
+    ok = bool(_DATE.fullmatch(value))
     if ok:
         try:
             datetime.date.fromisoformat(value)
         except ValueError:
             ok = False
     if not ok:
-        raise Refusal(f"{where} is not a date (want YYYY-MM-DD, got {value!r})", "date")
+        _refuse(where, "date")
 
 
-def _check_id(value, where, seen):
-    if not value:
-        raise Refusal(f"{where} is empty; every row needs an id, fix the export", "id")
-    if not _ID.match(value) or value.endswith("\n"):
-        raise Refusal(f"{where} is not a valid id (1 to 32 characters of A-Za-z0-9 _ -; got {value!r}); fix the export", "id")
-    if value in seen:
-        raise Refusal(f"{where} repeats id {value!r}; ids must be unique, fix the export", "id")
+def _check_opaque_id(value, where, seen):
+    if not _OPAQUE_ID.fullmatch(value) or value in seen:
+        _refuse(where, "id")
 
 
 def _check_utc(value, where, seen):
-    ok = bool(_UTC.match(value))
+    ok = bool(_UTC.fullmatch(value))
     if ok:
         try:
             datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
         except ValueError:
             ok = False
     if not ok:
-        raise Refusal(f"{where} is not UTC ISO-8601 (want YYYY-MM-DDTHH:MM:SSZ, got {value!r}); fix the export", "utc")
+        _refuse(where, "utc")
 
 
 def _check_sha256(value, where, seen):
-    if value and not _HEX64.match(value):
-        raise Refusal(f"{where} is not empty or 64 lowercase hex characters (got {value!r}); fix the export", "sha256")
+    if value and not _HEX64.fullmatch(value):
+        _refuse(where, "sha256")
 
 
 def _check_enum(value, where, column):
     # The schema lists the values; the Desk's code lists none.
     if value not in column.get("values", []):
-        raise Refusal(f"{where} is not one of the schema's listed values (got {value!r}); fix the export or the schema", "enum")
+        _refuse(where, "enum")
 
 
-# Provisional charset for short_label: the sender owns the final one.
-_SHORT_LABEL = re.compile(r"^[A-Za-z0-9 ._/-]{1,80}$")
+def _label_ok(value, punct):
+    """1 to 80 characters of the allow list; first a letter or digit, last not a space.
+
+    The value must already be NFC: the Desk refuses, it never rewrites what the
+    sender sent. Two limits are accepted: letters that look alike across alphabets
+    pass, and the joiners some scripts use inside a word (U+200C, U+200D) are
+    refused. Revisit the second if a real name needs one. Which characters are
+    letters follows the running Python's Unicode version.
+    """
+    if not value or len(value) > _LABEL_MAX or value != unicodedata.normalize("NFC", value) or value.endswith(" "):
+        return False
+    marks = 0
+    for i, char in enumerate(value):
+        code, category = ord(char), unicodedata.category(char)
+        if any(low <= code <= high for low, high in _INVISIBLE + _LOOKALIKE):
+            return False
+        start = category[0] == "L" or char in "0123456789"
+        if i == 0 and not start:
+            return False
+        if category in ("Mn", "Mc"):
+            marks += 1
+            if marks > _MARKS_MAX or unicodedata.category(value[i - 1])[0] not in "LM":
+                return False
+            continue
+        marks = 0
+        if not (start or char in punct):
+            return False
+    return True
+
+
+def _check_name_label(value, where, seen):
+    if not _label_ok(value, _NAME_PUNCT):
+        _refuse(where, "name label")
 
 
 def _check_short_label(value, where, seen):
-    # fullmatch-style: "$" would accept a trailing newline, so test the end too.
-    if not _SHORT_LABEL.match(value) or value.endswith("\n"):
-        raise Refusal(f"{where} is not a short label (1 to 80 characters of A-Za-z0-9 space . _ / -; got {value!r}); fix the export", "short label")
+    if not _label_ok(value, _SHORT_PUNCT):
+        _refuse(where, "short label")
+
+
+def _check_url(value, where, seen):
+    if not value:
+        return
+    if len(value) > _URL_MAX or not _URL.fullmatch(value) or _URL_BARRED.intersection(value):
+        _refuse(where, "url")
 
 
 def _check_corrects(value, where, seen):
     # seen holds only ids of EARLIER rows: this row's own id is added after.
     if value and value not in seen:
-        raise Refusal(f"{where} names {value!r}, which is not an earlier row's id; fix the export", "corrects")
+        _refuse(where, "corrects")
 
 
-_TYPED = {"id": _check_id, "utc": _check_utc, "sha256": _check_sha256, "short_label": _check_short_label, "corrects": _check_corrects}
+_TYPED = {
+    "opaque_id": _check_opaque_id,
+    "utc": _check_utc,
+    "sha256": _check_sha256,
+    "name_label": _check_name_label,
+    "short_label": _check_short_label,
+    "url": _check_url,
+    "corrects": _check_corrects,
+}
+# The CSV column types there are. A schema that names any other is refused.
+CSV_TYPES = frozenset(_TYPED) | {"date", "enum"}
+
+
+def check_column_types(schema, label):
+    """Refuse a CSV schema holding a column type outside CSV_TYPES."""
+    if any(c.get("type") not in CSV_TYPES for c in schema["columns"]):
+        _refuse(label, "closed type")

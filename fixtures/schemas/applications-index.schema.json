@@ -2,13 +2,13 @@
   "id": "applications-index",
   "format": "csv",
   "columns": [
-    {"name": "id", "type": "id"},
-    {"name": "company", "type": "text"},
-    {"name": "role", "type": "text"},
-    {"name": "stage", "type": "text"},
+    {"name": "id", "type": "opaque_id"},
+    {"name": "company", "type": "name_label"},
+    {"name": "role", "type": "name_label"},
+    {"name": "stage", "type": "enum", "values": ["pursue", "discovered", "watchlist", "exception_needed", "applied", "interviewing", "closed_posting_gone", "closed_no_response", "closed_by_owner", "completed_no_further_action", "dropped_from_marketplace", "resume_to_recruiter", "recruiter_screen", "hm_screen", "technical", "onsite", "offer", "accepted", "declined_by_owner", "rejected", "withdrawn", "ghosted"]},
     {"name": "last_change", "type": "date"},
-    {"name": "link", "type": "text"}
+    {"name": "link", "type": "url"}
   ],
   "extra_columns": false,
-  "notes": "id is opaque, unique, non-empty (A-Za-z0-9 _ -); a trail feed's manifest row names it as application_id. stage is free text. Nothing reads, lists or orders its values."
+  "notes": "Every column is a closed type. id is a capital letter and 4 to 6 digits, unique, minted by the sender; a trail feed's manifest row names it as application_id. company and role are name_label: 1 to 80 characters in NFC, each a letter of any language, an ASCII digit, a space, one of . _ / - & , ' ( ) +, a curly apostrophe (U+2019), an en or em dash (U+2013, U+2014), or an accent or vowel sign after a letter (at most 4 in a row); the first a letter or digit, the last not a space; no invisible filler and no fullwidth or mathematical letter. stage is one of the listed values; the Desk prints it and never orders by it. last_change is YYYY-MM-DD. link is empty or an https public job posting page: at most 300 characters, a dotted host, no query, fragment, user, port or whitespace."
 }

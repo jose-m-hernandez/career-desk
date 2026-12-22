@@ -8,7 +8,7 @@
     },
     {
       "name": "trail",
-      "file": "trail.csv",
+      "file": "trail-A4071.csv",
       "schema": "trail",
       "application_id": "A4071",
       "freshness": "2099-05-06T10:15:00Z"

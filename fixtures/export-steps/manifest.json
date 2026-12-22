@@ -1,0 +1,8 @@
+{
+  "feeds": [
+    {"name": "applications-index", "file": "applications-index.csv", "schema": "applications-index", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "export", "file": "export.json", "schema": "export", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "vocab", "file": "vocab.json", "schema": "vocab", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "application-steps", "file": "application-steps.json", "schema": "application-steps", "freshness": "2099-03-10T09:00:00Z"}
+  ]
+}
