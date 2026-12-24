@@ -1,0 +1,343 @@
+"""The four ruled intake rows for the JSON feeds, as code.
+
+Held here and not in the schema files: the manifest picks the schema id and read_export
+takes a schema folder, so a rule that lived only in a schema could be swapped out.
+
+Every object is closed and holds all of its row's keys; steps[].unapproved is the one
+optional key and stage_buckets the one map. A refusal names the feed, the row's own key
+path, a rule from a fixed set and at most an entry number: never a value, never a key
+taken from the feed.
+
+Vocabulary membership is not checked here (loader._join_vocab does it, over VOCAB_REFS);
+the lists a row writes out are.
+"""
+
+import datetime
+import json
+import re
+import string
+
+from .contract import _DATE, _NAME_PUNCT, _OPAQUE_ID, _UTC, Refusal, _label_ok
+
+# The one file a ruled feed may be read from -> the one schema id it may name.
+FEEDS = {
+    "application-steps.json": "application-steps",
+    "deadline.json": "deadline",
+    "export.json": "export",
+    "vocab.json": "vocab",
+}
+# Where the export row says a word is "in" a list. Applied whatever the schema file says.
+VOCAB_REFS = (
+    {"path": "applications[].latest_stage", "vocab": "STAGE_VOCAB"},
+    {"path": "applications[].reached_stage", "vocab": "STAGE_VOCAB"},
+    {"path": "applications[].closed_as", "vocab": "STAGE_VOCAB"},
+    {"path": "stage_buckets{}", "vocab": "STAGE_VOCAB"},
+    {"path": "roles_without_application[].pipeline_state", "vocab": "CLOSED_VOCAB"},
+    {"path": "applications[].bucket", "values_of": "stage_buckets"},
+)
+
+# phrase: printable ASCII punctuation but / backslash @, plus space, U+2019, U+2013, U+2014.
+_PHRASE_PUNCT = (frozenset(string.punctuation) - {"/", chr(92), "@"}) | {" ", chr(0x2019), chr(0x2013), chr(0x2014)}
+_WORD = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_TIME = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]")
+_LATEST = re.compile(r"v[1-9][0-9]*")
+# A phrase holds no URL: no scheme (a colon followed at once by a non-space) and
+# no query, searched anywhere in it. A bare domain passes: it cannot be told from a file name.
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]*:\S")
+_QUERY = re.compile(r"\?[A-Za-z0-9]")
+
+
+def check_binding(file, schema_id, schema, label):
+    """True for a ruled JSON feed, False for any other feed; refuse a feed that is half of one."""
+    if not (file in FEEDS or schema_id in FEEDS.values() or schema.get("format") == "json"):
+        return False
+    if FEEDS.get(file) != schema_id or schema.get("format") != "json":
+        raise Refusal(f"{label}: intake binding", "intake binding")
+    return True
+
+
+def check_parse(text, label):
+    """Refuse what a plain parse would let through or crash on. Runs before every other check."""
+
+    def refuse(rule):
+        raise Refusal(f"{label}: {rule}", rule)
+
+    def pairs(items):
+        out = dict(items)
+        if len(out) != len(items):
+            refuse("repeated key")
+        return out
+
+    def constant(_):  # NaN, Infinity, -Infinity
+        refuse("non-finite number")
+
+    try:
+        json.loads(text, object_pairs_hook=pairs, parse_constant=constant)
+    except (ValueError, RecursionError):
+        refuse("json")
+
+
+def check_feed(schema_id, doc, label):
+    """Raise Refusal unless the parsed document holds exactly what its row names."""
+    _ROWS[schema_id](doc, "", (label, None))
+
+
+def _need(ok, where, path, rule):
+    if not ok:
+        label, entry = where
+        number = "" if entry is None else f": entry {entry}"
+        raise Refusal(f"{label}{number}: {path or 'top level'}: {rule}", rule)
+
+
+# Every check is called as check(value, path, where).
+def _leaf(rule, ok):
+    def check(value, path, where):
+        _need(ok(value), where, path, rule)
+    return check
+
+
+def _obj(fields, optional=(), then=None):
+    """A closed object: no key outside fields, and every key of fields but the optional ones."""
+    def check(value, path, where):
+        _need(isinstance(value, dict), where, path, "type")
+        _need(all(key in fields for key in value), where, path, "unexpected key")
+        for name, inner in fields.items():
+            sub = f"{path}.{name}" if path else name
+            if name in value:
+                inner(value[name], sub, where)
+            else:
+                _need(name in optional, where, sub, "missing key")
+        if then:
+            then(value, path, where)
+    return check
+
+
+def _list(inner, unique=None, rule="repeated id", filled=False):
+    def check(value, path, where):
+        _need(isinstance(value, list), where, path, "type")
+        _need(value or not filled, where, path, "empty list")
+        seen = set()
+        for number, item in enumerate(value, start=1):
+            at = where if where[1] is not None else (where[0], number)
+            inner(item, f"{path}[]", at)
+            if unique:
+                _need(item[unique] not in seen, at, f"{path}[].{unique}", rule)
+                seen.add(item[unique])
+    return check
+
+
+def _map(key_check, value_check):
+    def check(value, path, where):
+        _need(isinstance(value, dict), where, path, "type")
+        for key, item in value.items():
+            key_check(key, path + "{}", where)
+            value_check(item, path + "{}", where)
+    return check
+
+
+def _is_int(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _int(top=None):
+    def check(value, path, where):
+        _need(_is_int(value), where, path, "type")
+        _need(value >= 0 and (top is None or value <= top), where, path, "range")
+    return check
+
+
+def _is_date(value):
+    if not isinstance(value, str) or not _DATE.fullmatch(value):
+        return False
+    try:
+        datetime.date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def _is_utc(value):
+    if not isinstance(value, str) or not _UTC.fullmatch(value):
+        return False
+    try:
+        datetime.datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return False
+    return True
+
+
+def _or_empty(ok):
+    return lambda value: value == "" or ok(value)
+
+
+def _matches(pattern):
+    return lambda value: isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def _enum(words, empty=False):
+    allowed = frozenset(words.split("|") if isinstance(words, str) else words) | ({""} if empty else set())
+    return _leaf("enum", lambda value: isinstance(value, str) and value in allowed)
+
+
+def _is_phrase(value):
+    return (isinstance(value, str) and _label_ok(value, _PHRASE_PUNCT) and "www." not in value.lower()
+            and not _SCHEME.search(value) and not _QUERY.search(value))
+
+
+_version = _leaf("schema_version", lambda value: _is_int(value) and value == 1)
+_utc = _leaf("utc", _is_utc)
+_date = _leaf("date", _or_empty(_is_date))
+_required_date = _leaf("date", _is_date)
+_time = _leaf("time", _or_empty(_matches(_TIME)))
+_count = _int(99999)
+_offers = _int(99)
+_bool = _leaf("bool", lambda value: isinstance(value, bool))
+_id = _leaf("id", _matches(_OPAQUE_ID))
+_id_or_empty = _leaf("id", _or_empty(_matches(_OPAQUE_ID)))
+_word = _leaf("word", _matches(_WORD))
+_name = _leaf("name label", _or_empty(lambda value: isinstance(value, str) and _label_ok(value, _NAME_PUNCT)))
+_phrase = _leaf("phrase", _or_empty(_is_phrase))
+_empty = _leaf("written empty", lambda value: isinstance(value, str) and value == "")
+
+
+def _fields(names, check):
+    return {name: check for name in names.split()}
+
+
+# ---- vocab ----
+
+_vocab = _obj(_fields("CLOSED_VOCAB STAGE_VOCAB", _list(_word, filled=True)))
+
+
+# ---- application-steps ----
+
+_STEP_NAMES = ("posting saved", "employer research", "requirement map", "apply-or-drop verdict", "resume",
+               "resume lines approved", "letter", "letter lines approved", "letter structure", "reader test",
+               "files to send")
+_APPROVAL_STEPS = ("resume lines approved", "letter lines approved")
+
+
+def _step_rules(step, path, where):
+    _need("unapproved" not in step or step["name"] in _APPROVAL_STEPS, where, f"{path}.unapproved", "unapproved")
+
+
+def _version_rules(one, path, where):
+    _need((one["latest"] == "") == (one["count"] == 0), where, f"{path}.latest", "latest version")
+
+
+_one_version = _obj({
+    "count": _int(),
+    "latest": _leaf("latest version", _or_empty(_matches(_LATEST))),
+    "day": _date,
+}, then=_version_rules)
+
+_steps = _obj({
+    "schema_version": _version,
+    "applications": _list(_obj({
+        "id": _id,
+        "steps": _list(_obj({
+            "name": _enum(_STEP_NAMES),
+            "state": _enum("done|left"),
+            "unapproved": _int(999),
+        }, optional=("unapproved",), then=_step_rules), unique="name", rule="repeated step"),
+        "versions": _obj({"resume": _one_version, "letter": _one_version}),
+        "send": _obj({"state": _enum("not sent|sent"), "on": _date}),
+    }), unique="id"),
+})
+
+
+# ---- deadline ----
+
+_deadline = _obj({
+    "schema_version": _version,
+    **_fields("hard_date working_target updated", _required_date),
+    **_fields("hard_date_meaning hard_date_source working_target_kind working_target_meaning owner", _phrase),
+    **_fields("note working_target_source offers_source", _empty),
+})
+
+
+# ---- export ----
+
+_STAGES = "applied|resume_to_recruiter|recruiter_screen|hm_screen|technical|onsite|offer|accepted"
+_BUCKETS = "live|bench|watchlist|closed"
+_STATES = ("pursue|exception_needed|applied|interviewing|discovered|watchlist|closed_posting_gone|"
+           "closed_no_response|closed_by_owner|completed_no_further_action|dropped_from_marketplace")
+
+
+def _live_rules(app, path, where):
+    if app["bucket"] == "live":
+        for name in ("latest_stage_at", "last_changed"):
+            _need(app[name] != "", where, f"{path}.{name}", "empty when live")
+        _need(app["channel_group"] != "", where, f"{path}.channel_group", "empty when live")
+
+
+_application = _obj({
+    "application_id": _id,
+    "role_id": _id,
+    "sent_at": _date,
+    "channel_group": _enum("direct|recruiter|referral|marketplace", empty=True),
+    "counts_as_application": _bool,
+    "latest_stage": _word,
+    "latest_stage_at": _date,
+    "bucket": _enum(_BUCKETS),
+    "reached_stage": _enum(_STAGES),
+    "closed_as": _enum("ghosted|rejected|withdrawn|declined_by_owner", empty=True),
+    **_fields("employer_canonical title_canonical", _name),
+    "next_action": _phrase,
+    "next_action_date": _date,
+    "last_changed": _date,
+    **_fields("next_actor next_actor_source", _empty),
+}, then=_live_rules)
+
+_funnel_count = _obj({"count": _count})
+
+_export = _obj({
+    "schema_version": _version,
+    "generated_at": _utc,
+    "since": _date,
+    **_fields("source next_actor_note", _empty),
+    **_fields("pinned_interviews_note unsent_applications_note roles_funnel_note", _phrase),
+    "stage_buckets": _map(_word, _enum(_BUCKETS)),
+    "applications": _list(_application, unique="application_id"),
+    "roles_without_application": _list(_obj({"pipeline_state": _enum(_STATES), "last_changed": _date})),
+    "interviews": _list(_obj({"date": _date})),
+    "conversations": _list(_obj({"date": _date})),
+    "display": _obj({}),
+    "funnel": _obj({
+        "discovered": _funnel_count,
+        "applied": _obj(_fields("count direct via_recruiter", _count)),
+        **_fields("interviews offers rejections sighted offered accepted", _funnel_count),
+    }),
+    "offer_target": _obj({
+        **_fields("target offered accepted", _offers),
+        **_fields("unit hard_date_status working_target_status", _empty),
+        **_fields("hard_date working_target_date as_of", _date),
+        **_fields("hard_date_rule working_target_rule source", _phrase),
+    }),
+    "pinned_interviews": _list(_obj({
+        "date": _date,
+        "start_time_pt": _time,
+        **_fields("kind status medium", _empty),
+        "company": _name,
+    })),
+    "unsent_applications": _list(_obj({
+        "role_id": _id_or_empty,
+        **_fields("employer_canonical title_canonical", _name),
+        "send_state": _empty,
+        "next_action": _phrase,
+        "next_action_date": _date,
+    })),
+    "summary": _obj(_fields("pursue_now exception_needed live_applications eligible_live", _count)),
+    "roles_funnel": _list(_obj({
+        "stage": _empty,
+        "key": _enum(_STAGES + "|interviewed|offered|signed", empty=True),
+        "count": _count,
+    })),
+    "work_search": _obj({
+        **_fields("action due due_note note", _phrase),
+        "as_of": _date,
+        "weeks": _list(_obj(_fields("week_start week_end", _date))),
+    }),
+})
+
+_ROWS = {"application-steps": _steps, "deadline": _deadline, "export": _export, "vocab": _vocab}

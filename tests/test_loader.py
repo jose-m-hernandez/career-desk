@@ -1,14 +1,17 @@
 import json
+import datetime
 import os
+import pathlib
 import shutil
 import subprocess
 import sys
+from unittest import mock
 
 import support
-from support import ExportCase, sha256
+from support import ExportCase, move_out, sha256
 
 from career_desk.contract import Refusal, check_csv
-from career_desk.loader import ENV_VAR, load_export
+from career_desk.loader import ENV_VAR, _safe_path, load_export
 
 
 class TestLoader(ExportCase):
@@ -37,20 +40,36 @@ class TestLoader(ExportCase):
         }
         for label, rel in cases.items():
             with self.subTest(case=label):
+                self.assertEqual(self.path_rule(rel), "path")
                 self.set_manifest_file(rel)
-                with self.assertRaises(Refusal):
-                    self.load()
+                self.assertEqual(self.load_rule(), "unlisted")  # escape.csv is in the folder
+        move_out(self.export, "escape.csv")
+        move_out(self.export, "applications-index.csv")  # no row names it now
+        for label in ("dotdot", "dotdot staying inside", "absolute"):
+            with self.subTest(through_load=label):
+                self.set_manifest_file(cases[label])
+                self.assertEqual(self.load_rule(), "path")
+
+    def path_rule(self, rel):
+        """The rule _safe_path gives rel: through a load, the folder check now answers first."""
+        with self.assertRaises(Refusal) as ctx:
+            _safe_path(self.export, rel, "applications-index")
+        self.assertNotIn(support.PLANT, str(ctx.exception))
+        return ctx.exception.rule
+
+    def load_rule(self):
+        with self.assertRaises(Refusal) as ctx:
+            self.load()
+        return ctx.exception.rule
 
     def test_a_looping_symlink_is_refused_without_its_name(self):
         name = f"{support.PLANT}.csv"
         (self.export / name).symlink_to(name)
         self.set_manifest_file(name)
-        (read, render, _), page = support.three_commands(self, self.export, self.tmp / "out")
+        # the link, and the index no row names now
+        support.all_refuse(self, self.export, self.tmp / "out", support.unlisted_line(2))
         # 3.9 resolve() raises on the loop, so the rule is path; newer Pythons read it as missing
-        self.assertEqual(read.returncode, 2)
-        self.assertIn(read.stderr, ("refused: applications-index: path\n", "refused: applications-index: file missing\n"))
-        self.assertEqual((render.returncode, render.stderr), (0, ""))
-        self.assertIn("Applications", page)
+        self.assertIn(self.path_rule(name), ("path", "file missing"))
 
     def assert_manifest_refused(self, run):
         self.assertEqual((run.returncode, run.stdout), (2, ""))
@@ -58,14 +77,20 @@ class TestLoader(ExportCase):
         self.assertIn("unreadable", run.stderr)
 
     def test_an_unreadable_feed_is_refused_without_its_name(self):
-        name = f"{support.PLANT}.csv"
-        shutil.copy(self.export / "applications-index.csv", self.export / name)
+        name = "trail-A9999.csv"  # a name the folder may hold, and not this feed's own
+        (self.export / "applications-index.csv").rename(self.export / name)
         self.set_manifest_file(name)
         (self.export / name).chmod(0o000)
         (read, render, _), page = support.three_commands(self, self.export, self.tmp / "out")
         self.assertEqual((read.returncode, read.stderr), (2, "refused: applications-index: unreadable\n"))
         self.assertEqual((render.returncode, render.stderr), (0, ""))
         self.assertIn('rule <span class="mono">unreadable</span>', page)
+        self.assertNotIn(name, read.stdout + read.stderr + page)
+        # under a name of the sender's choosing it is not opened at all
+        planted = f"{support.PLANT}.csv"
+        (self.export / name).rename(self.export / planted)
+        self.set_manifest_file(planted)
+        support.all_refuse(self, self.export, self.tmp / "out", support.unlisted_line(1))
 
     def test_an_unreadable_manifest_is_refused_by_rule(self):
         (self.export / "manifest.json").chmod(0o000)
@@ -75,18 +100,27 @@ class TestLoader(ExportCase):
         self.assertEqual((render.returncode, render.stderr), (0, ""))
         self.assertIn('rule <span class="mono">unreadable</span>', page)
 
+    def test_a_deeply_nested_manifest_is_refused_by_rule_without_a_traceback(self):
+        (self.export / "manifest.json").write_text("[" * 100000 + "]" * 100000, encoding="utf-8")
+        self.assertEqual(self.load_rule(), "manifest")  # RecursionError from json.loads was not caught
+        (read, render, dump), page = support.three_commands(self, self.export, self.tmp / "out")
+        for run in (read, dump):
+            self.assertEqual((run.returncode, run.stdout), (2, ""))
+            self.assertTrue(run.stderr.startswith("refused: "), run.stderr)
+            self.assertIn("'feeds' list", run.stderr)
+        self.assertEqual((render.returncode, render.stderr), (0, ""))
+        self.assertIn('rule <span class="mono">manifest</span>', page)
+
     def test_a_feed_in_an_unsearchable_subfolder_is_refused_without_its_name(self):
         folder = self.export / support.PLANT
         folder.mkdir()
         shutil.copy(self.export / "applications-index.csv", folder / "applications-index.csv")
         self.set_manifest_file(f"{support.PLANT}/applications-index.csv")
         folder.chmod(0o000)
-        (read, render, _), page = support.three_commands(self, self.export, self.tmp / "out")
+        # the subfolder, and the index no row names now
+        support.all_refuse(self, self.export, self.tmp / "out", support.unlisted_line(2))
         # 3.9 is_file() raises here, so the rule is path; newer Pythons read it as missing
-        self.assertEqual(read.returncode, 2)
-        self.assertIn(read.stderr, ("refused: applications-index: path\n", "refused: applications-index: file missing\n"))
-        self.assertEqual((render.returncode, render.stderr), (0, ""))
-        self.assertIn("Applications", page)
+        self.assertIn(self.path_rule(f"{support.PLANT}/applications-index.csv"), ("path", "file missing"))
 
     def test_an_unsearchable_export_folder_is_refused_without_its_name(self):
         export = self.tmp / support.PLANT
@@ -145,6 +179,8 @@ class TestLoader(ExportCase):
     # (c) manifest is the only door
     def test_c_extra_file_not_read_and_missing_file_fails(self):
         (self.export / "stray.csv").write_text("not,a,feed\nx,y,z\n", encoding="utf-8")
+        self.assertEqual(self.load_rule(), "unlisted")
+        move_out(self.export, "stray.csv")
         feeds = self.load()
         self.assertEqual(list(feeds), ["applications-index", "trail", "trail-A0382"])
         manifest = self.export / "manifest.json"
@@ -159,6 +195,8 @@ class TestLoader(ExportCase):
         self.set_manifest_file(None)
         with self.assertRaises(Refusal):
             self.load()
+        move_out(self.export, "applications-index.csv")  # no row names it now
+        self.assertEqual(self.load_rule(), "manifest row")
 
     # (d) read-only
     def test_d_read_only_files_unchanged_by_a_run(self):
@@ -198,18 +236,24 @@ class TestLoader(ExportCase):
         self.assertEqual(run.returncode, 0, run.stderr)
         return run.stdout.splitlines()
 
-    def test_command_line_says_fresh_for_the_shipped_stamps(self):
+    def test_command_line_says_the_shipped_stamps_are_in_the_future(self):
         lines = self.command_lines()
         self.assertEqual(len(lines), 3)
-        self.assertEqual(lines[0], "applications-index: 6 rows, fresh as of 2099-01-15T09:00:00Z")
+        self.assertEqual(lines[0], "applications-index: 6 rows, date is in the future, as of 2099-01-15T09:00:00Z")
         self.assertNotIn("stale", "\n".join(lines))
+        self.assertNotIn("fresh", "\n".join(lines))
+
+    def test_command_line_says_fresh_for_a_stamp_of_this_minute(self):
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.edit_manifest(lambda f: f[0].__setitem__("freshness", stamp))
+        self.assertEqual(self.command_lines()[0], f"applications-index: 6 rows, fresh as of {stamp}")
 
     def test_command_line_says_stale_for_a_2020_stamp_only(self):
         self.edit_manifest(lambda f: f[0].__setitem__("freshness", "2020-01-15T09:00:00Z"))
         lines = self.command_lines()
         self.assertRegex(lines[0], r"^applications-index: 6 rows, stale, \d+ d, as of 2020-01-15T09:00:00Z$")
         for line in lines[1:]:
-            self.assertIn(", fresh as of 2099-", line)
+            self.assertIn(", date is in the future, as of 2099-", line)
 
     def test_command_line_refuses_an_unreadable_stamp(self):
         stamp = lambda value: self.edit_manifest(lambda f: f[1].__setitem__("freshness", value))
@@ -293,11 +337,24 @@ class TestLoader(ExportCase):
         secret.write_text("not in the manifest\n", encoding="utf-8")
         self.break_trail(lambda r: r[1].__setitem__(3, "unlisted.md"))
         secret.chmod(0o000)
+        read_text, opened = pathlib.Path.read_text, []
+
+        def recording(path, *args, **kwargs):
+            opened.append(path.name)
+            return read_text(path, *args, **kwargs)
+
         try:
-            feeds = self.load()
+            self.assertEqual(self.load_rule(), "unlisted")  # in the folder: counted, never opened
+            move_out(self.export, "unlisted.md")
+            with mock.patch.object(pathlib.Path, "read_text", recording):
+                feeds = self.load()
             self.assertEqual(feeds["trail"].rows[0]["evidence"], "unlisted.md")
+            self.assertIn("trail-A4071.csv", opened)  # control: the recording saw the reads
+            self.assertNotIn("unlisted.md", opened)
         finally:
-            secret.chmod(0o644)
+            for path in (secret, self.tmp / "moved-out-unlisted.md"):
+                if path.exists():
+                    path.chmod(0o644)
 
     def test_trail_g_unlisted_kind_refused(self):
         self.break_trail(lambda r: r[1].__setitem__(2, "opinion"))
@@ -349,6 +406,7 @@ class TestLoader(ExportCase):
         self.assertEqual(with_trail, {"A4071", "A0382"})
         self.assertTrue(index_ids - with_trail)
         self.edit_manifest(lambda f: f.pop())
+        move_out(self.export, "trail-A0382.csv")
         self.assertEqual(list(self.load()), ["applications-index", "trail"])
 
     def test_join_trail_without_application_id_or_twice_refused(self):

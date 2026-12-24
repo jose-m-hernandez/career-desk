@@ -1,0 +1,40 @@
+{"schema_version": 1, "applications": [
+  {"id": "A2915",
+   "steps": [
+     {"name": "posting saved", "state": "left"},
+     {"name": "employer research", "state": "left"},
+     {"name": "requirement map", "state": "left"},
+     {"name": "apply-or-drop verdict", "state": "left"},
+     {"name": "resume", "state": "left"},
+     {"name": "resume lines approved", "state": "left", "unapproved": 0},
+     {"name": "letter", "state": "left"},
+     {"name": "letter lines approved", "state": "left"},
+     {"name": "letter structure", "state": "left"},
+     {"name": "reader test", "state": "left"},
+     {"name": "files to send", "state": "left"}
+   ],
+   "versions": {"resume": {"count": 0, "latest": "", "day": ""},
+                "letter": {"count": 0, "latest": "", "day": ""}},
+   "send": {"state": "not sent", "on": ""}},
+  {"id": "A0382",
+   "steps": [
+     {"name": "posting saved", "state": "done"},
+     {"name": "employer research", "state": "done"},
+     {"name": "resume", "state": "done"},
+     {"name": "resume lines approved", "state": "left", "unapproved": 4},
+     {"name": "letter lines approved", "state": "left", "unapproved": 1}
+   ],
+   "versions": {"resume": {"count": 2, "latest": "v2", "day": "2099-03-02"},
+                "letter": {"count": 1, "latest": "v1", "day": "2099-03-04"}},
+   "send": {"state": "sent", "on": "2099-03-05"}},
+  {"id": "A4071",
+   "steps": [
+     {"name": "posting saved", "state": "done"},
+     {"name": "resume", "state": "done"},
+     {"name": "resume lines approved", "state": "done", "unapproved": 0},
+     {"name": "files to send", "state": "done"}
+   ],
+   "versions": {"resume": {"count": 3, "latest": "v3", "day": "2099-02-20"},
+                "letter": {"count": 0, "latest": "", "day": ""}},
+   "send": {"state": "sent", "on": "2099-02-22"}}
+]}

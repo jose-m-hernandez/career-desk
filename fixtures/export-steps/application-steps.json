@@ -1,5 +1,5 @@
 {"schema_version": 1, "applications": [
-  {"id": "A4071",
+  {"id": "A2915",
    "steps": [
      {"name": "posting saved", "state": "left"},
      {"name": "employer research", "state": "left"},
@@ -26,8 +26,8 @@
    ],
    "versions": {"resume": {"count": 2, "latest": "v2", "day": "2099-03-02"},
                 "letter": {"count": 1, "latest": "v1", "day": "2099-03-04"}},
-   "send": {"state": "not sent", "on": ""}},
-  {"id": "A7390",
+   "send": {"state": "sent", "on": "2099-03-05"}},
+  {"id": "A4071",
    "steps": [
      {"name": "posting saved", "state": "done"},
      {"name": "resume", "state": "done"},

@@ -7,7 +7,7 @@
   ],
   "extra_keys": false,
   "require_version": 1,
-  "id_pattern": "[A-Za-z0-9._:-]{1,64}",
+  "id_pattern": "[A-Z][0-9]{4,6}",
   "step_names": [
     "posting saved",
     "employer research",

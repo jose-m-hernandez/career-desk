@@ -9,12 +9,14 @@ and, from view_model, the pass-through panels (panels.py).
 Ages are calendar days counted from the export's own generated_at, never the run date.
 
 A refusal names a rule and never a value from the document.
+
+A string holding a hidden character leaves build() as contract.Withheld.
 """
 
 import datetime
 import re
 
-from .contract import Refusal
+from .contract import Refusal, withhold
 
 SCHEMA_VERSION = 1
 BUCKETS = ["live", "bench", "watchlist", "closed"]
@@ -37,7 +39,7 @@ STAGE_COLUMN = {
     "offer": "offered", "accepted": "signed",
 }
 # closed_as values in display order. Ghosted is the export's word and never folds into Rejected.
-CLOSED_AS = (("ghosted", "Ghosted"), ("rejected", "Rejected"), ("withdrawn", "Withdrawn"), ("declined_by_owner", "Declined by owner"))
+CLOSED_AS = (("ghosted", "No reply"), ("rejected", "Rejected"), ("withdrawn", "Withdrawn"), ("declined_by_owner", "Declined by me"))
 PARKED_STATES = ("discovered", "watchlist")
 CLOSED_STATES = ("closed_posting_gone", "closed_no_response", "closed_by_owner", "completed_no_further_action", "dropped_from_marketplace")
 CHANNEL_GROUPS = ("direct", "recruiter", "referral", "marketplace")
@@ -256,7 +258,7 @@ def build_rail(apps, roles, funnel):
         "key": "pursuing", "label": "Pursuing", "unit": "roles",
         "count": n_state(("pursue", "exception_needed")) + role_ids_with_app,
         "parts": {"ready": n_state(("pursue",)), "blocked": n_state(("exception_needed",)), "applied_roles": role_ids_with_app},
-        "exits": [exit_("blocked", "Exception needed", "blocked", n_state(("exception_needed",)))],
+        "exits": [exit_("blocked", "Currently ineligible", "blocked", n_state(("exception_needed",)))],
     }
     open_n = len([a for a in counted if a["bucket"] == "live"])
     applied_node = funnel["applied"]
@@ -265,11 +267,11 @@ def build_rail(apps, roles, funnel):
     else:
         applied_exits = [
             exit_("open", "Open", "open", open_n),
-            exit_("ghosted", "Ghosted after applying", "closed", n_stage("ghosted"),
-                  note="spans Applied to Signed until exits are placed by reached_stage (now in the export); 21+ days of silence, not a rejection"),
+            exit_("ghosted", "No reply after applying", "closed", n_stage("ghosted"),
+                  note="spans Applied to Accepted until exits are placed by reached_stage (now in the export); 21+ days of silence, not a rejection"),
             exit_("rejected", "Rejected", "closed", rejections),
             exit_("withdrawn", "Withdrawn", "closed", n_stage("withdrawn")),
-            exit_("declined_by_owner", "Declined by owner", "closed", n_stage("declined_by_owner")),
+            exit_("declined_by_owner", "Declined by me", "closed", n_stage("declined_by_owner")),
         ]
     applied = {"key": "applied", "label": "Applied", "unit": "applications", "count": applied_n,
                "direct": applied_node.get("direct"), "via_recruiter": applied_node.get("via_recruiter"), "exits": applied_exits}
@@ -284,14 +286,14 @@ def build_rail(apps, roles, funnel):
         offered_col = {"key": "offered", "label": "Offered", "unit": "applications", "count": offered,
                        "exits": closed_exits("offered", False) if by_reach else [],
                        "note": "distinct applications with an offer or accepted event"}
-        signed = {"key": "signed", "label": "Signed", "unit": "applications", "count": accepted,
+        signed = {"key": "signed", "label": "Accepted", "unit": "applications", "count": accepted,
                   "exits": closed_exits("signed", False) if by_reach else [],
                   "note": "distinct applications with an accepted event"}
     else:
         needs = "split funnel.offers into offered and accepted"
         offered_col = {"key": "offered", "label": "Offered", "unit": "applications", "count": offers, "exits": [],
                        "note": "funnel.offers counts offer plus accepted; cannot be isolated yet", "needs": needs}
-        signed = {"key": "signed", "label": "Signed", "unit": "applications", "count": 0 if offers == 0 else None, "exits": [],
+        signed = {"key": "signed", "label": "Accepted", "unit": "applications", "count": 0 if offers == 0 else None, "exits": [],
                   "note": "funnel.offers counts offer plus accepted; zero is exact, a non-zero value cannot be split", "needs": needs}
     return [sighted, pursuing, applied, interviewed, offered_col, signed]
 
@@ -448,7 +450,7 @@ def build(doc, now):
     summary["note"] = (
         f"Generated from the export since {since} (schema v{SCHEMA_VERSION}). "
         f"lastUpdated is the newest dated record in the export ({as_of}); the view ran {run_day}. "
-        f"Live includes {blocked_n} role(s) marked EXCEPTION NEEDED (not applicable as-is)."
+        f"Live includes {blocked_n} role(s) marked Currently ineligible (not applicable as-is)."
     )
     rail = build_rail(apps, roles_no_app, funnel)
     jobs_funnel = build_jobs_funnel(doc, apps)
@@ -456,7 +458,8 @@ def build(doc, now):
 
     model = {"buckets": buckets, "summary": summary, "lastUpdated": as_of, "funnel": funnel, "applications": apps, "rail": rail, "jobs_funnel": jobs_funnel}
     model.update(build_panels(doc))
-    return model
+    # Last, so that everything above ran on the raw words: a withheld value drops no row and raises nothing.
+    return withhold(model)
 
 
 def view_model(doc):

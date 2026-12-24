@@ -7,7 +7,7 @@ import sys
 from unittest import mock
 
 import support
-from support import ExportCase
+from support import ExportCase, move_out
 
 from career_desk.contract import Refusal
 from career_desk.loader import ENV_VAR
@@ -45,6 +45,14 @@ class TestPage(ExportCase):
         self.assertLess(text.index("Globex Gadgets"), text.index("Vandelay Bolts"))
         self.assertLess(text.index("T0001"), text.index("T0014"))
 
+    def test_the_page_says_it_is_a_working_view_and_not_a_record_once_normal_or_empty(self):
+        line = '<p class="src">Working view. Not a record.</p>'
+        self.assertEqual(self.page().count(line), 1)
+        (self.export / "manifest.json").unlink()
+        empty = self.page()
+        self.assertIn("No feed found", empty)  # control: this is the empty page
+        self.assertEqual(empty.count(line), 1)
+
     # state 2: no trail yet
     def test_no_trail_yet(self):
         text = self.page(select="A2915")
@@ -58,9 +66,35 @@ class TestPage(ExportCase):
         text = self.page()
         self.assertIn("unknown application_id", text)
         self.assertIn("Refused.", text)
-        self.assertIn("A9999", text)  # the manifest's own id
+        self.assertNotIn("A9999", text)  # an id the index does not have is not drawn
+        self.assertIn("not in the index", text)
+        self.assertIn("trail: 4 rows match no application", text)
         self.assertNotIn("T0101", text)  # no row of the refused file
         self.assertIn("Trail: A4071, <bdi>Acme Widgets</bdi>", text)  # the other feeds still show
+
+    def test_an_orphan_trail_refused_for_another_rule_draws_no_id_and_is_counted(self):
+        def orphan(f):
+            f[2].update(application_id="A9999", file="trail-A9999.csv")
+
+        path = self.export / "trail-A9999.csv"
+        (self.export / "trail-A0382.csv").rename(path)
+        self.edit_manifest(orphan)
+        shipped = path.read_text(encoding="utf-8")
+        unread = "trail: 1 unread file matches no application"
+        cases = {
+            "a bad time": (lambda: path.write_text(shipped.replace("2099-03-02T09:00:00Z", "soon"), encoding="utf-8"),
+                           "trail: 4 rows match no application"),
+            "not UTF-8": (lambda: path.write_bytes(bytes([255, 254])), unread),
+            "no file": (path.unlink, unread),
+        }
+        for label, (spoil, counted) in cases.items():
+            with self.subTest(label):
+                path.write_text(shipped, encoding="utf-8")
+                spoil()
+                text = self.page()
+                self.assertNotIn("A9999", text)
+                self.assertIn("not in the index", text)
+                self.assertIn(counted, text)
 
     # state 4: index refused
     def test_index_refused_shows_no_list_and_no_trail(self):
@@ -88,6 +122,8 @@ class TestPage(ExportCase):
         text = self.page()
         self.assertIn("No feed found", text)
         self.assertIn(ENV_VAR, text)
+        for name in ("applications-index.csv", "trail-A4071.csv", "trail-A0382.csv"):
+            move_out(self.export, name)  # an empty manifest names none of them
         (self.export / "manifest.json").write_text('{"feeds": []}', encoding="utf-8")
         self.assertIn("No feed found", self.page())
 
@@ -148,9 +184,12 @@ class TestPage(ExportCase):
         (self.export / "unlisted.md").write_text("Planted Words\n", encoding="utf-8")
         stray.chmod(0o000)
         try:
-            text = self.page()
+            with self.assertRaises(Refusal) as ctx:
+                self.page()
         finally:
             stray.chmod(0o644)
+        self.assertEqual(ctx.exception.rule, "unlisted")
+        text = str(ctx.exception)
         self.assertNotIn("Planted", text)
         self.assertNotIn("stray", text)
 
@@ -180,6 +219,8 @@ class TestManifestWords(ExportCase):
             for field in ("name", "file", "schema", "application_id", "freshness"):
                 with self.subTest(row=row, field=field):
                     self.fresh()
+                    if field == "file":  # the row's own file, named by nothing after the edit
+                        move_out(self.export, ("applications-index.csv", "trail-A4071.csv")[row])
                     support.edit_row(self.export, row, **{field: support.PLANT})
                     _, page = self.three()
                     feeds = support.panel(page, "Feeds")
@@ -192,7 +233,12 @@ class TestManifestWords(ExportCase):
                         self.assertIn(shown[field], feeds)
 
     def test_a_planted_file_name_in_every_panel_that_names_a_file(self):
-        def rename(old, row, new=f"{support.PLANT}.csv"):
+        planted = f"{support.PLANT}.csv"
+        # A file that is there under a planted name refuses the whole run. The panels are
+        # reached with a name the folder may hold that is not the feed's own.
+        wrong = "trail-A9999.csv"
+
+        def rename(old, row, new):
             (self.export / old).rename(self.export / new)
             support.edit_row(self.export, row, file=new)
 
@@ -200,18 +246,19 @@ class TestManifestWords(ExportCase):
             with (self.export / name).open("a", encoding="utf-8") as fh:
                 fh.write("x\n")
 
-        def index_read():
-            rename("applications-index.csv", 0)
+        def index_read(new):
+            rename("applications-index.csv", 0, new)
 
-        def index_refused():
-            rename("applications-index.csv", 0)
-            spoil(f"{support.PLANT}.csv")
+        def index_refused(new):
+            rename("applications-index.csv", 0, new)
+            spoil(new)
 
-        def trail_missing():
-            support.edit_row(self.export, 1, file=f"{support.PLANT}.csv")
+        def trail_missing(new):
+            move_out(self.export, "trail-A4071.csv")
+            support.edit_row(self.export, 1, file=planted)
 
-        def trail_refused():
-            rename("trail-A4071.csv", 1)
+        def trail_refused(new):
+            rename("trail-A4071.csv", 1, new)
 
         cases = [
             (index_read, (), "Applications", "Source: not shown, 6 rows."),
@@ -222,15 +269,24 @@ class TestManifestWords(ExportCase):
         ]
         for plant, args, title, line in cases:
             with self.subTest(plant=plant.__name__, args=args):
+                if plant is not trail_missing:  # that one plants no file
+                    self.fresh()
+                    plant(planted)
+                    support.all_refuse(self, self.export, self.tmp / "out", support.unlisted_line(1))
                 self.fresh()
-                plant()
+                plant(wrong)
                 _, page = self.three(*args)
                 self.assertIn(line, support.panel(page, title))
                 self.assertIn('<td class="mono brk">not shown</td>', support.panel(page, "Feeds"))
+                self.assertNotIn(wrong, page)
 
     def test_a_trail_named_for_an_id_that_is_not_one_shows_neither(self):
         (self.export / "trail-A4071.csv").rename(self.export / f"trail-{support.PLANT}.csv")
         support.edit_row(self.export, 1, file=f"trail-{support.PLANT}.csv", application_id=support.PLANT)
+        support.all_refuse(self, self.export, self.tmp / "out", support.unlisted_line(1))
+        # under a trail name the folder may hold, the id is still not one and neither is shown
+        (self.export / f"trail-{support.PLANT}.csv").rename(self.export / "trail-A9999.csv")
+        support.edit_row(self.export, 1, file="trail-A9999.csv")
         _, page = self.three()
         self.assertIn("Source: not shown. Refused at", support.panel(page, "Trail: not shown"))
         feeds = support.panel(page, "Feeds")
@@ -239,29 +295,56 @@ class TestManifestWords(ExportCase):
     def test_the_application_id_shape_and_the_file_name_it_allows(self):
         cell = '<td class="mono">{}</td>'
         for value, shown in (("A123", "not shown"), ("A1234567", "not shown"), ("a4071", "not shown"),
-                             ("A4071\n", "not shown"), ("A4071 x", "not shown"), ("Z123456", "Z123456"), ("A9999", "A9999")):
+                             ("A4071\n", "not shown"), ("A4071 x", "not shown"), ("Z123456", "not in the index"),
+                             ("A9999", "not in the index")):
             with self.subTest(value=value):
                 self.fresh()
                 (self.export / "trail-A4071.csv").rename(self.export / f"trail-{value}.csv")
                 support.edit_row(self.export, 1, application_id=value, file=f"trail-{value}.csv")
+                if shown == "not shown":  # a file named for no id is not one the folder may hold
+                    with self.assertRaises(Refusal) as ctx:
+                        build_page(self.env(), support.SCHEMA_DIR, NOW)
+                    self.assertEqual(ctx.exception.rule, "unlisted")
+                    # named but not there: nothing is counted, and the name is not drawn
+                    move_out(self.export, f"trail-{value}.csv")
+                    text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
+                    self.assertIn(cell.format(shown), support.panel(text, "Feeds"))
+                    self.assertNotIn(f"trail-{value}.csv", text)
+                    # there under a name the folder may hold: the row is refused and headed
+                    (self.tmp / f"moved-out-trail-{value}.csv").rename(self.export / "trail-A4071.csv")
+                    support.edit_row(self.export, 1, file="trail-A4071.csv")
                 text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
                 self.assertIn(cell.format(shown), support.panel(text, "Feeds"))
                 self.assertIn(f"<h3>Trail: {shown}</h3>", text)
-                if shown == "not shown":
-                    self.assertNotIn(f"trail-{value}.csv", text)
+                self.assertNotIn(f"trail-{value}.csv", text)
+                if shown == "not in the index":
+                    self.assertNotIn(value, text)
         self.fresh()  # a good id, another application's file
+        move_out(self.export, "trail-A4071.csv")
         support.edit_row(self.export, 1, file="trail-A9999.csv")
         text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
         self.assertNotIn("trail-A9999.csv", text)
 
     def test_a_file_that_is_not_the_schema_id_and_its_format_is_not_shown(self):
+        def renamed(name):
+            self.fresh()
+            (self.export / "applications-index.csv").rename(self.export / name)
+            support.edit_row(self.export, 0, file=name)
+
         for name in ("applications-index.json", "trail.csv", "other.csv"):
-            with self.subTest(name=name):
-                self.fresh()
-                (self.export / "applications-index.csv").rename(self.export / name)
-                support.edit_row(self.export, 0, file=name)
+            with self.subTest(refused=name):  # not a name the folder may hold
+                renamed(name)
+                with self.assertRaises(Refusal) as ctx:
+                    build_page(self.env(), support.SCHEMA_DIR, NOW)
+                self.assertEqual(ctx.exception.rule, "unlisted")
+                self.assertNotIn(name, str(ctx.exception))
+        for name, line in (("vocab.json", "Source: not shown. Refused at"),  # a ruled file under a CSV schema
+                           ("application-steps.json", "Source: not shown. Refused at"),
+                           ("trail-A9999.csv", "Source: not shown, 6 rows.")):
+            with self.subTest(name=name):  # held by the folder, and not this feed's name
+                renamed(name)
                 text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
-                self.assertIn("Source: not shown, 6 rows.", support.panel(text, "Applications"))
+                self.assertIn(line, support.panel(text, "Applications"))
                 self.assertNotIn(name, text)
 
 
@@ -371,7 +454,7 @@ class TestRender(ExportCase):
     def test_clock_times_are_labelled_utc(self):
         text, _ = build_page(self.env(), support.SCHEMA_DIR, NOW)
         self.assertIn("Checked 2099-06-01 12:00 UTC.", text)
-        self.assertIn("<th>As of (UTC)</th>", text)
+        self.assertIn("<th>As of</th>", text)
         self.assertNotRegex(text, r"(?:Checked|As of|Refused at) [0-9-]{10} [0-9:]{5}(?! UTC)")
 
     def test_unknown_select_is_refused(self):

@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "roles_funnel": [
+    {
+      "stage": "",
+      "key": "applied",
+      "count": 3
+    },
+    {
+      "stage": "",
+      "key": "technical",
+      "count": 1
+    }
+  ],
+  "roles_funnel_note": "Example roles_funnel_note",
+  "summary": {
+    "pursue_now": 1,
+    "exception_needed": 0,
+    "live_applications": 2,
+    "eligible_live": 2
+  },
+  "offer_target": {
+    "target": 1,
+    "offered": 0,
+    "accepted": 0,
+    "unit": "",
+    "hard_date": "2099-01-15",
+    "hard_date_rule": "Example hard_date_rule",
+    "hard_date_status": "",
+    "working_target_date": "2099-01-15",
+    "working_target_rule": "Example working_target_rule",
+    "working_target_status": "",
+    "as_of": "2099-01-15",
+    "source": "Example source"
+  },
+  "work_search": {
+    "action": "Example action",
+    "due": "Example due",
+    "due_note": "Example due_note",
+    "note": "Example note",
+    "as_of": "2099-01-15",
+    "weeks": [
+      {
+        "week_start": "2099-01-15",
+        "week_end": "2099-01-15"
+      },
+      {
+        "week_start": "2099-01-15",
+        "week_end": "2099-01-15"
+      }
+    ]
+  },
+  "pinned_interviews": [],
+  "pinned_interviews_note": "Example pinned_interviews_note",
+  "next_actor_note": "",
+  "unsent_applications": [],
+  "unsent_applications_note": "Example unsent_applications_note",
+  "source": "",
+  "since": "2099-01-15",
+  "stage_buckets": {
+    "applied": "live",
+    "resume_to_recruiter": "live",
+    "recruiter_screen": "live",
+    "hm_screen": "live",
+    "technical": "live",
+    "onsite": "live",
+    "offer": "live",
+    "accepted": "live",
+    "rejected": "closed",
+    "withdrawn": "closed",
+    "ghosted": "closed",
+    "declined_by_owner": "closed"
+  },
+  "applications": [
+    {
+      "application_id": "A4071",
+      "role_id": "R4071",
+      "sent_at": "2099-02-22",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "applied",
+      "latest_stage_at": "2099-03-01",
+      "bucket": "live",
+      "reached_stage": "applied",
+      "closed_as": "",
+      "employer_canonical": "Acme Widgets",
+      "title_canonical": "Widget Analyst",
+      "next_action": "Send a follow-up note",
+      "next_action_date": "2099-03-09",
+      "last_changed": "2099-03-01",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A0382",
+      "role_id": "R0382",
+      "sent_at": "2099-02-22",
+      "channel_group": "recruiter",
+      "counts_as_application": true,
+      "latest_stage": "technical",
+      "latest_stage_at": "2099-03-05",
+      "bucket": "live",
+      "reached_stage": "technical",
+      "closed_as": "",
+      "employer_canonical": "Globex Gadgets",
+      "title_canonical": "Gadget Lead",
+      "next_action": "Prepare for the technical interview",
+      "next_action_date": "2099-03-12",
+      "last_changed": "2099-03-05",
+      "next_actor": "",
+      "next_actor_source": ""
+    }
+  ],
+  "roles_without_application": [
+    {
+      "pipeline_state": "pursue",
+      "last_changed": "2099-03-07"
+    }
+  ],
+  "interviews": [
+    {
+      "date": "2099-03-12"
+    }
+  ],
+  "conversations": [
+    {
+      "date": "2099-01-15"
+    },
+    {
+      "date": "2099-01-15"
+    }
+  ],
+  "generated_at": "2099-03-10T09:00:00Z",
+  "funnel": {
+    "discovered": {
+      "count": 3
+    },
+    "applied": {
+      "count": 2,
+      "direct": 1,
+      "via_recruiter": 1
+    },
+    "interviews": {
+      "count": 1
+    },
+    "offers": {
+      "count": 0
+    },
+    "rejections": {
+      "count": 0
+    },
+    "sighted": {
+      "count": 3
+    },
+    "offered": {
+      "count": 0
+    },
+    "accepted": {
+      "count": 0
+    }
+  },
+  "display": {}
+}

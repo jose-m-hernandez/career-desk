@@ -8,6 +8,7 @@ SVG carries no xmlns: inline SVG in HTML needs none.
 from . import page as P
 from .funnel import BAND_H, PLOT_H, build_chart, thickness
 from .jobs_core import CHANNEL_GROUPS
+from .words import stage_name
 
 
 def _plural(n, one, many):
@@ -51,7 +52,7 @@ def _wide(chart, labels, percents):
     for i, (column, label) in enumerate(zip(columns, labels)):
         now = f'<div class="fx-note">now: {P.e(column["live"])} live</div>' if column["live"] else ""
         out.append(
-            f'<div class="fx-cell"><div class="fx-card"><div class="fx-label">{label}</div>'
+            f'<div class="fx-cell"><div class="fx-card"><div class="fx-label">{label.replace("_", "_<wbr>")}</div>'
             f'<div class="fx-n" data-key="funnel.chart.col.{i}.count">{P.e(column["count"])}</div>'
             f'<div class="fx-note">ever reached</div>{now}</div></div>'
         )
@@ -89,7 +90,7 @@ def _narrow(chart, labels, percents):
         of = f' <span class="fx-note">{share[0]}% of {share[1]}</span>' if share else ""
         width = max(2, thickness(column["count"], top) / BAND_H * 100)
         rows.append(
-            f'<div class="fx-row"><div class="fx-line"><span class="fx-label">{label}</span>'
+            f'<div class="fx-row"><div class="fx-line"><span class="fx-label">{label.replace("_", "_<wbr>")}</span>'
             f'<span><span class="fx-n">{P.e(column["count"])}</span>{of}</span></div>'
             f'<div class="fx-bar" style="width:{width:.2f}%"></div>'
             f'<div class="fx-note">{". ".join(note)}</div></div>'
@@ -107,21 +108,29 @@ def _mark_key(chart):
             "and means nothing.</p></div>")
 
 
-def stage_funnel_panel(f, src, c):
+def stage_funnel_panel(f, src, c, resume_counted=False):
     """The panel. f is the view model's jobs_funnel, src the source line, c a cell escaper for the labels."""
     chart = build_chart(f)
     columns = chart["columns"]
     n = f["live_count"]
     src += f' <span data-key="funnel.chart.live_count">{P.e(n)}</span> live {_plural(n, "application", "applications")}.'
     body = []
+    if columns and not any(column["marks"] for column in columns):
+        why = "no live application can be placed on it" if n else "it has no live application to plot"
+        body.append(f'<p class="quiet">Stage funnel not drawn: {why}.</p>')
+        return P._panel("Jobs: stage funnel", src, "\n".join(body))
     if columns:
         # c.text once per value: it counts what it withholds, and both forms must show the same string.
-        labels = [c.text(column["label"]) for column in columns]
+        labels = [c.text(stage_name(column["label"])) for column in columns]
         # A percent exists only when the export's first stage has a positive count, so it is then column 0.
         percents = [(P.e(column["percent"]), labels[0]) if column["percent"] else None for column in columns]
         body.append('<p class="quiet">Roles that ever reached each stage.</p>')
         body.append(_wide(chart, labels, percents))
         body.append(_narrow(chart, labels, percents))
+        keys = [column["key"] for column in columns]
+        if resume_counted and "applied" in keys and "resume_to_recruiter" not in keys:
+            at = keys.index("applied")
+            body.append(f'<p class="quiet">Applied {P.e(columns[at]["count"])} includes resume to recruiter.</p>')
         if any(column["marks"] for column in columns):
             body.append(_mark_key(chart))  # with no mark there is no "up to" figure to state
         # Both words are in the paragraph and the stylesheet shows one (page.py): narrow rows draw bar widths,
@@ -132,7 +141,7 @@ def stage_funnel_panel(f, src, c):
     else:
         body.append('<p class="quiet">No role funnel in this export.</p>')
     if chart["pending"]:
-        body.append(f'<p class="quiet">Pending (Career export): {", ".join(c.text(x) for x in chart["pending"])}</p>')
+        body.append(f'<p class="quiet">Pending (Career export): {", ".join(c.text(stage_name(x)) for x in chart["pending"])}</p>')
     n = chart["unplotted"]
     if n:
         body.append(f'<p class="quiet">{P.e(n)} live {_plural(n, "application is", "applications are")} not plotted: '

@@ -3,12 +3,15 @@
 The view model of one export, as JSON, for checking the numbers behind the
 page. Output holds the export's record text, so it goes to stdout only, for
 the person who ran it.
+
+A string holding a hidden character prints as a dash (contract.withhold), and one
+line on stderr then says how many places in the model hold one; the exit is 0.
 """
 
 import json
 import sys
 
-from .contract import Refusal
+from .contract import Refusal, count_withheld
 from .deadline import build_deadline
 from .jobs_core import view_model
 from .loader import EXPORT_SCHEMA, INDEX_SCHEMA, read_export
@@ -23,11 +26,11 @@ def main(argv):
         if argv:
             raise Refusal("dump takes no arguments; set DESK_EXPORT_DIR and run: python3 -m career_desk dump", "usage")
         _, entries = read_export()
-        good = [e for e in entries if e.state == "ok"]
         _apply_freshness(entries)
-        for e in good:  # any feed this call has just refused: an unreadable stamp
-            if e.state != "ok":
-                raise Refusal(e.reason, e.rule)
+        if all(e.state == "ok" for e in entries if e.schema == EXPORT_SCHEMA):  # else the export's refusal, below
+            for e in entries:  # a missing, empty or unreadable stamp on any feed, as the plain read refuses it
+                if e.rule == "freshness":
+                    raise Refusal(e.reason, e.rule)
         feeds = [e for e in entries if e.schema == EXPORT_SCHEMA]
         if len(feeds) != 1:
             raise Refusal("the manifest must name exactly one feed with the export schema; ask for a fresh export", "export feed")
@@ -56,5 +59,8 @@ def main(argv):
     except Refusal as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
+    held = count_withheld(model)
+    if held:
+        print(f"withheld: {held} values hold a character the Desk does not show", file=sys.stderr)
     print(json.dumps(model, indent=2, ensure_ascii=False))
     return 0

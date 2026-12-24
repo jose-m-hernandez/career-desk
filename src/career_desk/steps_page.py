@@ -73,7 +73,7 @@ def steps_panel(entries, now):
     """The one panel, whatever the state of the steps feed."""
     feeds = [x for x in entries if x.schema == STEPS_SCHEMA]
     if not feeds:
-        return P._panel(TITLE, "Source: the manifest.", _quiet("No applications feed delivered."))
+        return P._panel(TITLE, "Source: the manifest.", _quiet("No application steps feed delivered."))
     if len(feeds) > 1:
         return P._panel(TITLE, "Source: the manifest names more than one steps feed.", P._refused_body("steps feed"))
     entry = feeds[0]
@@ -85,5 +85,5 @@ def steps_panel(entries, now):
     readable = index is not None and index.state == "ok"
     cards = [_card(view, row) for view, row in applications_view(entry.rows[0], index.rows if readable else None)]
     unread = "" if readable else " No applications index was read, so no company or role is shown."
-    src = f"Source: the steps feed. As of {P.e(P._shown(entry.freshness))} UTC{P._stale_mark(entry, now)}.{unread}"
+    src = f"Source: the steps feed. As of {P.e(P._shown(entry.freshness))}{P._stale_mark(entry, now)}.{unread}"
     return P._panel(TITLE, src, "\n".join(cards) if cards else _quiet("There are no applications in this feed."))

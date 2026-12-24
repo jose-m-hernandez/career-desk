@@ -1,4 +1,8 @@
-"""Schema check for one CSV feed. Pure: takes text and a schema, returns rows."""
+"""Schema check for one CSV feed. Pure: takes text and a schema, returns rows.
+
+Also withhold(), the character rule for export text on its way out: the JSON
+feeds' strings are not typed as the CSV cells are.
+"""
 
 import csv
 import datetime
@@ -26,6 +30,15 @@ _MARKS_MAX = 4  # in a row; more stack up over the neighbouring lines
 _INVISIBLE = ((0x034F, 0x034F), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x3164, 0x3164),
               (0xFE00, 0xFE0F), (0xFFA0, 0xFFA0), (0xE0100, 0xE01EF))
 _LOOKALIKE = ((0xFF00, 0xFFEF), (0x1D400, 0x1D7FF))
+# What no export or deadline string may hold on the page or in dump: controls (a
+# newline and a tab among them, so a note of several lines is withheld whole), format characters,
+# surrogates, private use, unassigned, line and paragraph separators, and _INVISIBLE. Which points
+# are unassigned follows the running Python's Unicode version. Not the label allow list above: real
+# titles can use punctuation it refuses.
+_BARRED_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+# A value held directly under one of these keys is a name, and also bars _LOOKALIKE.
+# TODO(name-keys): a new field that holds a company or a title needs its key here.
+_NAME_KEYS = frozenset({"company", "role", "employer", "title", "employer_canonical", "title_canonical", "title_display"})
 # https, a host of two or more labels (the last starts with a letter), no port.
 _URL = re.compile(r"https://(?:[A-Za-z0-9-]+\.)+[A-Za-z][A-Za-z0-9-]*(?:/[!-~]*)?")
 _URL_BARRED = frozenset("?#@\\")
@@ -47,6 +60,53 @@ class Refusal(Exception):
 
 def _refuse(where, rule):
     raise Refusal(f"{where}: {rule}", rule)
+
+
+class Withheld(str):
+    """What stands where a string was withheld. It reads as the dash (a key may add a number to it);
+    the type is what lets the page and dump count it, and tell it from a dash the export sent."""
+
+    def __new__(cls, text="\u2013"):
+        return super().__new__(cls, text)
+
+
+def _barred(text, extra=()):
+    return any(unicodedata.category(char) in _BARRED_CATEGORIES
+               or any(low <= ord(char) <= high for low, high in _INVISIBLE + extra) for char in text)
+
+
+def withhold(tree, name=False):
+    """A copy of a view model with every barred string, value or dict key, replaced by a Withheld.
+
+    One value goes, never the row or the feed. Apply it to a finished model only: sorting, counting
+    and matching must see the raw words. name says the value sits under one of _NAME_KEYS.
+    """
+    if isinstance(tree, str):
+        return Withheld() if _barred(tree, _LOOKALIKE if name else ()) else tree
+    if isinstance(tree, list):
+        return [withhold(value) for value in tree]
+    if not isinstance(tree, dict):
+        return tree
+    kept = {key for key in tree if not (isinstance(key, str) and _barred(key))}
+    out = {}
+    for key, value in tree.items():
+        new = key
+        if key not in kept:  # numbered past any key already there, so that none overwrites another
+            new, number = Withheld(), 1
+            while new in kept or new in out:
+                number += 1
+                new = Withheld(f"\u2013 {number}")
+        out[new] = withhold(value, key in _NAME_KEYS)
+    return out
+
+
+def count_withheld(tree):
+    """How many places in a withheld model hold a Withheld, keys included."""
+    if isinstance(tree, dict):
+        return sum(count_withheld(key) + count_withheld(value) for key, value in tree.items())
+    if isinstance(tree, list):
+        return sum(map(count_withheld, tree))
+    return int(isinstance(tree, Withheld))
 
 
 def check_csv(text, schema, label):

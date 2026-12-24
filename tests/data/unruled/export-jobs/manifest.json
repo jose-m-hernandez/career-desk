@@ -1,0 +1,22 @@
+{
+  "feeds": [
+    {
+      "name": "export",
+      "file": "export.json",
+      "schema": "export",
+      "freshness": "2099-01-15T09:00:00Z"
+    },
+    {
+      "name": "vocab",
+      "file": "vocab.json",
+      "schema": "vocab",
+      "freshness": "2099-01-15T09:00:00Z"
+    },
+    {
+      "name": "deadline",
+      "file": "deadline.json",
+      "schema": "deadline",
+      "freshness": "2099-01-15T09:00:00Z"
+    }
+  ]
+}

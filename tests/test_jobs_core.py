@@ -14,7 +14,7 @@ from career_desk.contract import Refusal
 from career_desk.jobs_core import build, clock_from, view_model
 from career_desk.loader import ENV_VAR
 
-CORE = ROOT / "fixtures" / "export-jobs-core"
+CORE = support.UNRULED / "export-jobs-core"  # read straight by the view, and dumped past the intake checks
 PLANT = "PLANTED-VALUE-9f3a"
 
 
@@ -80,7 +80,7 @@ class TestJobsCore(unittest.TestCase):
         self.assertTrue(r["status"].endswith("exception_needed"))
         self.assertEqual(r["constraints"], ["exception_needed"])
         self.assertEqual(row(m, "live", "R-PURSUE")["constraints"], [])  # control
-        self.assertIn("Live includes 1 role(s) marked EXCEPTION NEEDED", m["summary"]["note"])
+        self.assertIn("Live includes 1 role(s) marked Currently ineligible", m["summary"]["note"])
 
     def test_bad_bucket_refused_by_rule(self):
         view_model(doc())  # control
@@ -181,7 +181,7 @@ class TestDump(unittest.TestCase):
         env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
         env["PYTHONPATH"] = str(ROOT / "src")
         env.update(extra_env or {})
-        return subprocess.run([sys.executable, "-B", "-m", "career_desk", "dump"], capture_output=True, text=True, env=env, cwd=str(ROOT))
+        return subprocess.run([*support.DESK_UNRULED, "dump"], capture_output=True, text=True, env=env, cwd=str(ROOT))
 
     def test_dump_prints_the_view_model_as_json_and_nothing_else(self):
         r = self.run_dump(CORE, {ENV_VAR: str(CORE)})
@@ -230,12 +230,50 @@ class TestDump(unittest.TestCase):
                 r = self.run_dump(CORE, env)
                 line = f"refused: {name}: freshness\n"
                 self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", line))
-                plain = subprocess.run([sys.executable, "-B", "-m", "career_desk"], capture_output=True, text=True,
+                plain = subprocess.run(support.DESK_UNRULED, capture_output=True, text=True,
                                        env=dict(os.environ, PYTHONPATH=str(ROOT / "src"), **env), cwd=str(ROOT))
                 self.assertEqual((plain.returncode, plain.stderr), (2, line))
 
+    def test_dump_refuses_a_missing_or_empty_stamp_as_the_plain_read_does(self):
+        import shutil
+        import tempfile
+        from pathlib import Path
+        tmp = Path(tempfile.mkdtemp()).resolve()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        env = {ENV_VAR: str(tmp / "e")}
+        shutil.copytree(CORE, tmp / "e")
+        (tmp / "e" / "trail-A0001.csv").write_text("", encoding="utf-8")
+        path = tmp / "e" / "manifest.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        row = {"name": "trail", "file": "trail-A0001.csv", "schema": "trail", "application_id": "A0001",
+               "freshness": "2099-03-10T09:00:00Z"}
+        manifest["feeds"].append(row)
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        r = self.run_dump(CORE, env)
+        self.assertEqual(r.returncode, 0, r.stderr)  # control: a valid stamp passes
+        def both_refuse(line):
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            r = self.run_dump(CORE, env)
+            self.assertEqual((r.returncode, r.stdout, r.stderr), (2, "", line))
+            plain = subprocess.run(support.DESK_UNRULED, capture_output=True, text=True,
+                                   env=dict(os.environ, PYTHONPATH=str(ROOT / "src"), **env), cwd=str(ROOT))
+            self.assertEqual((plain.returncode, plain.stderr), (2, line))
+
+        for case in ("empty", "absent"):
+            with self.subTest(stamp=case):
+                if case == "empty":
+                    row["freshness"] = ""
+                else:
+                    del row["freshness"]
+                both_refuse("refused: trail: freshness\n")
+        with self.subTest(feed="vocab"):  # an empty stamp there refuses the export feed too
+            row["freshness"] = "2099-03-10T09:00:00Z"
+            manifest["feeds"][1]["freshness"] = ""
+            both_refuse("refused: export: vocab feed\n")
+
     def test_fixture_folder_passes_the_name_scan(self):
         self.assertEqual(support.name_scan(CORE), [])
+        self.assertEqual(support.name_scan(ROOT / "fixtures" / "export-jobs-core"), [])
 
 
 if __name__ == "__main__":

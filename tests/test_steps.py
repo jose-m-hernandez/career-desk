@@ -100,7 +100,7 @@ class TestCards(StepsCase):
         model = json.loads(run.stdout)
         rows = model["application_steps"]
         self.assertEqual([r["n"] for r in rows], [1, 2, 3])
-        self.assertEqual([r["in_index"] for r in rows], [True, True, False])
+        self.assertEqual([r["in_index"] for r in rows], [True, True, True])
         expected = {}
         for r in rows:
             self.assertEqual(sorted(r), ["in_index", "n", "send", "steps", "versions"])
@@ -167,14 +167,17 @@ class TestCards(StepsCase):
         self.assertLess(text.index("<h3>Jobs: withheld text</h3>"), text.index("<h3>Application steps</h3>"))
 
     def test_an_id_absent_from_the_index_shows_the_ordinal_and_no_id(self):
+        self.edit(lambda a: a[2].__setitem__("id", "A7390"))  # planted: the index has no such row
         panel = self.panel()
         self.assertIn("<h4>Application 3, not in the index</h4>", panel)
-        for ident in ("A4071", "A0382", "A7390"):
+        for ident in ("A2915", "A4071", "A0382", "A7390"):
             self.assertNotIn(ident, panel)
         run = self.cli("dump")
         rows = json.dumps(json.loads(run.stdout)["application_steps"])
-        for ident in ("A4071", "A0382", "A7390"):
+        for ident in ("A2915", "A4071", "A0382", "A7390"):
             self.assertNotIn(ident, rows)
+        self.assertNotIn("A7390", self.page())
+        self.assertIn("application-steps: 1 row matches no application", self.page())
 
     def test_index_heading_is_escaped(self):
         path = self.export / "applications-index.csv"
@@ -186,8 +189,12 @@ class TestCards(StepsCase):
     def test_an_index_not_read_claims_nothing_about_an_application(self):
         path = self.export / "applications-index.csv"
         shipped = path.read_text(encoding="utf-8")
+        def no_entry():
+            self.edit_manifest(lambda f: f.pop(0))
+            support.move_out(self.export, path.name)  # no row names it now
+
         cases = {
-            "no entry": lambda: self.edit_manifest(lambda f: f.pop(0)),
+            "no entry": no_entry,
             "file gone": path.unlink,
             "refused": lambda: path.write_text(shipped.replace("2099-03-01", "soon"), encoding="utf-8"),
         }
@@ -215,9 +222,14 @@ class TestCards(StepsCase):
         self.assertEqual(self.page().encode("utf-8"), self.page().encode("utf-8"))
 
     def test_no_card_label_uses_a_private_word(self):
+        # planted beside the three indexed cards, so the "not in the index" label is scanned too
+        self.edit(lambda a: a.append(dict(a[2], id="A7390")))
         panel = self.panel()
+        self.assertIn("Application 4, not in the index", panel)
+        self.assertEqual(panel.count("<h4><bdi>"), 3)
         text = re.sub(r"<[^>]+>", " ", re.sub(r"</?bdi>", "", panel))  # a wrapper, not a word break
-        for known in sorted(NAMES, key=len, reverse=True) + ["Acme Widgets, Widget Analyst", "Globex Gadgets, Gadget Lead"]:
+        for known in sorted(NAMES, key=len, reverse=True) + ["Acme Widgets, Widget Analyst", "Globex Gadgets, Gadget Lead",
+                                                              "Initech Sprockets, Sprocket Planner"]:
             text = text.replace(known.replace("resume", "résumé"), " ")
         words = set(re.findall(r"[^\W\d_]{2,}", text))
         allowed = set("Application steps Source the feed As of UTC done to do lines line not approved Versions "
@@ -231,8 +243,9 @@ class TestCards(StepsCase):
 class TestStates(StepsCase):
     def test_no_steps_feed(self):
         self.edit_manifest(lambda f: f.pop())
+        support.move_out(self.export, "application-steps.json")
         panel = self.panel()
-        self.assertIn("No applications feed delivered.", panel)
+        self.assertIn("No application steps feed delivered.", panel)
         self.assertNotIn('class="hint"', panel)
         self.assertNotIn("stale", self.panel(self.page(NOW + datetime.timedelta(days=60))))
         run = self.cli("dump")
@@ -242,6 +255,7 @@ class TestStates(StepsCase):
     def test_dump_without_the_feed_is_the_dump_with_it_less_the_one_key(self):
         with_feed = json.loads(self.cli("dump").stdout)
         self.edit_manifest(lambda f: f.pop())
+        support.move_out(self.export, "application-steps.json")
         without = json.loads(self.cli("dump").stdout)
         del with_feed["application_steps"]
         self.assertEqual(with_feed, without)
@@ -321,15 +335,16 @@ class TestRefusals(StepsCase):
                 self.assert_refused(lambda a, b=bad: a[1]["steps"][0].__setitem__("state", b), "step state")
 
     def test_id_length_and_charset(self):
-        self.assert_accepted(lambda a: a[1].__setitem__("id", "a" * 64))
-        self.assert_accepted(lambda a: a[1].__setitem__("id", "A.b_c:d-9"))
-        for bad in ("a" * 65, "", "A 1", "A/1", "A1\n", "é1", 7, None, ["A1"], {"id": 1}):
+        self.assert_accepted(lambda a: a[1].__setitem__("id", "A1234"))
+        self.assert_accepted(lambda a: a[1].__setitem__("id", "Z123456"))
+        for bad in ("a" * 64, "A.b_c:d-9", "A123", "A1234567", "a1234", "a" * 65, "", "A 1", "A/1", "A1234\n", "é1234",
+                    7, None, ["A1"], {"id": 1}):
             with self.subTest(bad=bad):
                 self.assert_refused(lambda a, b=bad: a[1].__setitem__("id", b), "id")
 
     def test_a_repeated_id_is_refused(self):
         err = self.assert_refused(lambda a: a[1].__setitem__("id", a[0]["id"]), "repeated id")
-        self.assertNotIn("A4071", err)
+        self.assertNotIn("A2915", err)
 
     def test_extra_keys_are_refused_at_every_level(self):
         places = {
@@ -425,14 +440,15 @@ class TestRefusals(StepsCase):
                         self.assertNotIn("badger", output)
                         self.assertNotIn("draft:", output)
 
-    def test_an_accepted_draft_id_is_printed_nowhere(self):
+    def test_a_draft_id_is_refused_and_printed_nowhere(self):
+        # the id is opaque now ([A-Z] and 4 to 6 digits): a draft-shaped one is refused, and still printed nowhere
         self.edit(lambda a: a[1].__setitem__("id", "draft:invented-badger"))
         runs = [self.cli(), self.cli("dump"), self.cli("render", "--out", str(self.tmp / "out"))]
-        self.assertEqual([r.returncode for r in runs], [0, 0, 0], [r.stderr for r in runs])
+        self.assertEqual([r.returncode for r in runs], [2, 2, 0], [r.stderr for r in runs])
         written = (self.tmp / "out" / "index.html").read_text(encoding="utf-8")
         for output in [self.page(), written] + [r.stdout + r.stderr for r in runs]:
             self.assertNotIn("draft:", output)
-        self.assertIn("Application 2, not in the index", self.panel())
+        self.assertIn('<span class="mono">id</span>', self.panel())
 
     def test_the_panel_holds_no_path_and_no_web_address(self):
         for now in (NOW, NOW + datetime.timedelta(days=60)):

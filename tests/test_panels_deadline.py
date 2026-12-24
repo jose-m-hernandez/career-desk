@@ -17,8 +17,9 @@ from support import ROOT
 from career_desk.contract import Refusal
 from career_desk.loader import ENV_VAR
 
-DEAD = ROOT / "fixtures" / "export-jobs-deadline"
-RAIL = ROOT / "fixtures" / "export-jobs-rail"
+# Read straight by the views, and dumped past the intake checks (support.UNRULED).
+DEAD = support.UNRULED / "export-jobs-deadline"
+RAIL = support.UNRULED / "export-jobs-rail"
 PLANT = "PLANTED-VALUE-9f3a"
 # Deliberate test input: an invented amount-shaped value that the guard must withhold.
 PAY = "$1,000"
@@ -30,7 +31,7 @@ def doc():
 
 def deadline_doc():
     """An invented deadline fixture: clean, no amount-shaped text."""
-    return json.loads((ROOT / "fixtures" / "export-jobs" / "deadline.json").read_text(encoding="utf-8"))
+    return json.loads((support.UNRULED / "export-jobs" / "deadline.json").read_text(encoding="utf-8"))
 
 
 def panels(d):
@@ -53,7 +54,7 @@ def rule_of(fn, *args):
 def run_dump(folder):
     env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
     env.update({ENV_VAR: str(folder), "PYTHONPATH": str(ROOT / "src")})
-    return subprocess.run([sys.executable, "-B", "-m", "career_desk", "dump"], capture_output=True, text=True, env=env, cwd=str(ROOT))
+    return subprocess.run([*support.DESK_UNRULED, "dump"], capture_output=True, text=True, env=env, cwd=str(ROOT))
 
 
 class TestPanels(unittest.TestCase):
@@ -270,6 +271,8 @@ class TestFixtureFolder(unittest.TestCase):
         # the planted values are marked, and the only year is 2099
         found = [f for f in support.name_scan(DEAD) if f[2] != "barred name"]
         self.assertEqual(found, [])
+        shipped = support.name_scan(ROOT / "fixtures" / "export-jobs-deadline")
+        self.assertEqual([f for f in shipped if f[2] != "barred name"], [])
 
 
 if __name__ == "__main__":

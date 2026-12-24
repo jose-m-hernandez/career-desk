@@ -1,85 +1,119 @@
 {
   "schema_version": 1,
   "roles_funnel": [
-    {"stage": "Seen", "key": "seen", "count": 2000},
-    {"stage": "Triaged", "key": "triaged", "count": 640},
-    {"stage": "Pursue", "key": "pursue", "count": 150},
-    {"stage": "Applied", "key": "applied", "count": 60},
-    {"stage": "Recruiter screen", "key": "recruiter_screen", "count": 8},
-    {"stage": "HM screen", "key": "hm_screen", "count": 3},
-    {"stage": "Technical", "key": "technical", "count": 4},
-    {"stage": "Onsite", "key": "onsite", "count": 0},
-    {"stage": "Offer", "key": "offer", "count": 0},
-    {"stage": "Accepted", "key": "accepted", "count": 0}
+    {
+      "stage": "",
+      "key": "",
+      "count": 23
+    },
+    {
+      "stage": "",
+      "key": "",
+      "count": 20
+    },
+    {
+      "stage": "",
+      "key": "",
+      "count": 18
+    },
+    {
+      "stage": "",
+      "key": "applied",
+      "count": 15
+    },
+    {
+      "stage": "",
+      "key": "recruiter_screen",
+      "count": 5
+    },
+    {
+      "stage": "",
+      "key": "hm_screen",
+      "count": 4
+    },
+    {
+      "stage": "",
+      "key": "technical",
+      "count": 2
+    },
+    {
+      "stage": "",
+      "key": "onsite",
+      "count": 0
+    },
+    {
+      "stage": "",
+      "key": "offer",
+      "count": 1
+    },
+    {
+      "stage": "",
+      "key": "accepted",
+      "count": 0
+    }
   ],
   "roles_funnel_note": "Example roles_funnel_note",
   "summary": {
     "pursue_now": 2,
     "exception_needed": 1,
     "live_applications": 7,
-    "eligible_live": 7,
-    "summary_note": "Example summary_note"
+    "eligible_live": 7
   },
   "offer_target": {
     "target": 1,
-    "unit": "Example accepted offer",
     "offered": 1,
-    "accepted": 1,
+    "accepted": 0,
+    "unit": "",
     "hard_date": "2099-01-15",
     "hard_date_rule": "Example hard_date_rule",
-    "hard_date_status": "Example hard_date_status",
+    "hard_date_status": "",
     "working_target_date": "2099-01-15",
     "working_target_rule": "Example working_target_rule",
-    "working_target_source": "Example working_target_source",
-    "working_target_status": "Example working_target_status",
+    "working_target_status": "",
     "as_of": "2099-01-15",
     "source": "Example source"
   },
   "work_search": {
-    "action": "<script>alert(1)</script> Example action",
+    "action": "Example <script>alert(1)",
     "due": "Example due",
-    "due_owner": "Example due_owner",
     "due_note": "Example due_note",
-    "weeks": [
-      {"week_start": "2099-01-15", "week_end": "2099-01-15", "week_log_rows": 4242},
-      {"week_start": "2099-01-15", "week_end": "2099-01-15", "week_log_rows": 0}
-    ],
+    "note": "Example note",
     "as_of": "2099-01-15",
-    "note": "Example note"
+    "weeks": [
+      {
+        "week_start": "2099-01-15",
+        "week_end": "2099-01-15"
+      },
+      {
+        "week_start": "2099-01-15",
+        "week_end": "2099-01-15"
+      }
+    ]
   },
   "pinned_interviews": [
     {
-      "conversation_id": "Example conversation_id",
       "date": "2099-01-15",
       "start_time_pt": "09:00",
-      "kind": "Example kind",
-      "status": "Example status",
-      "company": "Example & <b>company</b>",
-      "role_id": "Example role_id",
-      "application_id": "Example application_id",
-      "medium": "Example medium",
-      "evidence_tier": "Example evidence_tier",
-      "undeclared_extra": "PLANTED-UNDECLARED-55"
+      "kind": "",
+      "status": "",
+      "medium": "",
+      "company": "Example & Company"
     }
   ],
   "pinned_interviews_note": "Example pinned_interviews_note",
-  "next_actor_note": "Example next_actor_note",
+  "next_actor_note": "",
   "unsent_applications": [
     {
-      "role_id": "Example role_id",
+      "role_id": "R1016",
       "employer_canonical": "Example employer_canonical",
-      "title_canonical": "Example title_canonical, up to $1,000",
-      "send_state": "Example send_state",
-      "send_state_at": "2099-01-15",
-      "pipeline_state": "pursue",
-      "next_action": "Example next_action",
-      "next_action_date": "2099-01-15",
-      "req_id_or_url": "Example req_id_or_url",
-      "undeclared_extra": "PLANTED-UNDECLARED-56"
+      "title_canonical": "Example title_canonical",
+      "send_state": "",
+      "next_action": "Example next_action, up to $1,000",
+      "next_action_date": "2099-01-15"
     }
   ],
   "unsent_applications_note": "Example unsent_applications_note",
-  "source": "Example source",
+  "source": "",
   "since": "2099-01-15",
   "stage_buckets": {
     "applied": "live",
@@ -96,57 +130,367 @@
     "declined_by_owner": "closed"
   },
   "applications": [
-    {"application_id": "app-a01", "role_id": "R-1", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "applied", "latest_stage_at": "2099-03-06", "bucket": "live", "reached_stage": "applied", "closed_as": "", "pipeline_state": "applied", "employer_canonical": "Example Co R-1", "title_canonical": "Example Title R-1", "next_action": "Example next", "next_action_date": "2099-04-01", "next_actor": "owner", "next_actor_source": "records"},
-    {"application_id": "app-a02", "role_id": "R-2", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "recruiter", "latest_stage": "applied", "latest_stage_at": "2099-02-26", "bucket": "live", "reached_stage": "applied", "closed_as": "", "pipeline_state": "applied", "employer_canonical": "Example Co R-2", "title_canonical": "Example Title R-2", "next_action": "Example next", "next_action_date": "2099-04-01", "next_actor": "owner", "next_actor_source": "records"},
-    {"application_id": "app-a03", "role_id": "R-3", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "referral", "latest_stage": "applied", "latest_stage_at": "2099-02-08", "bucket": "live", "reached_stage": "applied", "closed_as": "", "pipeline_state": "applied", "employer_canonical": "Example Co R-3", "title_canonical": "Example Title R-3", "next_action": "Example next", "next_action_date": "2099-04-01", "next_actor": "owner", "next_actor_source": "records"},
-    {"application_id": "app-a04", "role_id": "R-4", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "marketplace", "latest_stage": "resume_to_recruiter", "latest_stage_at": "2099-01-24", "bucket": "live", "reached_stage": "resume_to_recruiter", "closed_as": "", "pipeline_state": "applied", "employer_canonical": "Example Co R-4", "title_canonical": "Example Title R-4", "next_action": "Example next", "next_action_date": "2099-04-01", "next_actor": "owner", "next_actor_source": "records"},
-    {"application_id": "app-r01", "role_id": "R-5", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "recruiter", "latest_stage": "recruiter_screen", "latest_stage_at": "2099-02-18", "bucket": "live", "reached_stage": "recruiter_screen", "closed_as": "", "pipeline_state": "applied", "employer_canonical": "Example Co R-5", "title_canonical": "Example Title R-5", "next_action": "Example next", "next_action_date": "2099-04-01", "next_actor": "owner", "next_actor_source": "records"},
-    {"application_id": "app-h01", "role_id": "R-6", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "hm_screen", "latest_stage_at": "2099-03-01", "bucket": "live", "reached_stage": "hm_screen", "closed_as": "", "pipeline_state": "applied", "employer_canonical": "Example Co R-6", "title_canonical": "Example Title R-6", "next_action": "Example next", "next_action_date": "2099-04-01", "next_actor": "owner", "next_actor_source": "records"},
-    {"application_id": "app-t01", "role_id": "R-7", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "referral", "latest_stage": "technical", "latest_stage_at": "2099-03-08", "bucket": "live", "reached_stage": "technical", "closed_as": "", "pipeline_state": "applied", "employer_canonical": "Example Co R-7", "title_canonical": "Example Title R-7", "next_action": "Example next", "next_action_date": "2099-04-01", "next_actor": "owner", "next_actor_source": "records"},
-    {"application_id": "app-c01", "role_id": "R-8", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "ghosted", "latest_stage_at": "2099-02-01", "bucket": "closed", "reached_stage": "applied", "closed_as": "ghosted", "pipeline_state": "applied", "employer_canonical": "Example Co R-8", "title_canonical": "Example Title R-8"},
-    {"application_id": "app-c02", "role_id": "R-9", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "ghosted", "latest_stage_at": "2099-02-01", "bucket": "closed", "reached_stage": "applied", "closed_as": "ghosted", "pipeline_state": "applied", "employer_canonical": "Example Co R-9", "title_canonical": "Example Title R-9"},
-    {"application_id": "app-c03", "role_id": "R-10", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "ghosted", "latest_stage_at": "2099-02-01", "bucket": "closed", "reached_stage": "applied", "closed_as": "ghosted", "pipeline_state": "applied", "employer_canonical": "Example Co R-10", "title_canonical": "Example Title R-10"},
-    {"application_id": "app-c04", "role_id": "R-11", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "ghosted", "latest_stage_at": "2099-02-01", "bucket": "closed", "reached_stage": "resume_to_recruiter", "closed_as": "ghosted", "pipeline_state": "applied", "employer_canonical": "Example Co R-11", "title_canonical": "Example Title R-11"},
-    {"application_id": "app-c05", "role_id": "R-12", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "rejected", "latest_stage_at": "2099-02-10", "bucket": "closed", "reached_stage": "applied", "closed_as": "rejected", "pipeline_state": "applied", "employer_canonical": "Example Co R-12", "title_canonical": "Example Title R-12"},
-    {"application_id": "app-c06", "role_id": "R-13", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "rejected", "latest_stage_at": "2099-02-10", "bucket": "closed", "reached_stage": "applied", "closed_as": "rejected", "pipeline_state": "applied", "employer_canonical": "Example Co R-13", "title_canonical": "Example Title R-13"},
-    {"application_id": "app-c07", "role_id": "R-14", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "withdrawn", "latest_stage_at": "2099-02-15", "bucket": "closed", "reached_stage": "hm_screen", "closed_as": "withdrawn", "pipeline_state": "applied", "employer_canonical": "Example Co R-14", "title_canonical": "Example Title R-14"},
-    {"application_id": "app-c08", "role_id": "R-15", "sent_at": "2099-01-05", "counts_as_application": true, "channel_group": "direct", "latest_stage": "declined_by_owner", "latest_stage_at": "2099-02-20", "bucket": "closed", "reached_stage": "offer", "closed_as": "declined_by_owner", "pipeline_state": "applied", "employer_canonical": "Example Co R-15", "title_canonical": "Example Title R-15"}
+    {
+      "application_id": "A1001",
+      "role_id": "R1001",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "applied",
+      "latest_stage_at": "2099-03-06",
+      "bucket": "live",
+      "reached_stage": "applied",
+      "closed_as": "",
+      "employer_canonical": "Example Co R-1",
+      "title_canonical": "Example Title R-1",
+      "next_action": "Example next",
+      "next_action_date": "2099-04-01",
+      "last_changed": "2099-03-06",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1002",
+      "role_id": "R1002",
+      "sent_at": "2099-01-05",
+      "channel_group": "recruiter",
+      "counts_as_application": true,
+      "latest_stage": "applied",
+      "latest_stage_at": "2099-02-26",
+      "bucket": "live",
+      "reached_stage": "applied",
+      "closed_as": "",
+      "employer_canonical": "Example Co R-2",
+      "title_canonical": "Example Title R-2",
+      "next_action": "Example next",
+      "next_action_date": "2099-04-01",
+      "last_changed": "2099-02-26",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1003",
+      "role_id": "R1003",
+      "sent_at": "2099-01-05",
+      "channel_group": "referral",
+      "counts_as_application": true,
+      "latest_stage": "applied",
+      "latest_stage_at": "2099-02-08",
+      "bucket": "live",
+      "reached_stage": "applied",
+      "closed_as": "",
+      "employer_canonical": "Example Co R-3",
+      "title_canonical": "Example Title R-3",
+      "next_action": "Example next",
+      "next_action_date": "2099-04-01",
+      "last_changed": "2099-02-08",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1004",
+      "role_id": "R1004",
+      "sent_at": "2099-01-05",
+      "channel_group": "marketplace",
+      "counts_as_application": true,
+      "latest_stage": "resume_to_recruiter",
+      "latest_stage_at": "2099-01-24",
+      "bucket": "live",
+      "reached_stage": "resume_to_recruiter",
+      "closed_as": "",
+      "employer_canonical": "Example Co R-4",
+      "title_canonical": "Example Title R-4",
+      "next_action": "Example next",
+      "next_action_date": "2099-04-01",
+      "last_changed": "2099-01-24",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1005",
+      "role_id": "R1005",
+      "sent_at": "2099-01-05",
+      "channel_group": "recruiter",
+      "counts_as_application": true,
+      "latest_stage": "recruiter_screen",
+      "latest_stage_at": "2099-02-18",
+      "bucket": "live",
+      "reached_stage": "recruiter_screen",
+      "closed_as": "",
+      "employer_canonical": "Example Co R-5",
+      "title_canonical": "Example Title R-5",
+      "next_action": "Example next",
+      "next_action_date": "2099-04-01",
+      "last_changed": "2099-02-18",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1006",
+      "role_id": "R1006",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "hm_screen",
+      "latest_stage_at": "2099-03-01",
+      "bucket": "live",
+      "reached_stage": "hm_screen",
+      "closed_as": "",
+      "employer_canonical": "Example Co R-6",
+      "title_canonical": "Example Title R-6",
+      "next_action": "Example next",
+      "next_action_date": "2099-04-01",
+      "last_changed": "2099-03-01",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1007",
+      "role_id": "R1007",
+      "sent_at": "2099-01-05",
+      "channel_group": "referral",
+      "counts_as_application": true,
+      "latest_stage": "technical",
+      "latest_stage_at": "2099-03-08",
+      "bucket": "live",
+      "reached_stage": "technical",
+      "closed_as": "",
+      "employer_canonical": "Example Co R-7",
+      "title_canonical": "Example Title R-7",
+      "next_action": "Example next",
+      "next_action_date": "2099-04-01",
+      "last_changed": "2099-03-08",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1008",
+      "role_id": "R1008",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "ghosted",
+      "latest_stage_at": "2099-02-01",
+      "bucket": "closed",
+      "reached_stage": "applied",
+      "closed_as": "ghosted",
+      "employer_canonical": "Example Co R-8",
+      "title_canonical": "Example Title R-8",
+      "next_action": "",
+      "next_action_date": "",
+      "last_changed": "",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1009",
+      "role_id": "R1009",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "ghosted",
+      "latest_stage_at": "2099-02-01",
+      "bucket": "closed",
+      "reached_stage": "applied",
+      "closed_as": "ghosted",
+      "employer_canonical": "Example Co R-9",
+      "title_canonical": "Example Title R-9",
+      "next_action": "",
+      "next_action_date": "",
+      "last_changed": "",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1010",
+      "role_id": "R1010",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "ghosted",
+      "latest_stage_at": "2099-02-01",
+      "bucket": "closed",
+      "reached_stage": "applied",
+      "closed_as": "ghosted",
+      "employer_canonical": "Example Co R-10",
+      "title_canonical": "Example Title R-10",
+      "next_action": "",
+      "next_action_date": "",
+      "last_changed": "",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1011",
+      "role_id": "R1011",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "ghosted",
+      "latest_stage_at": "2099-02-01",
+      "bucket": "closed",
+      "reached_stage": "resume_to_recruiter",
+      "closed_as": "ghosted",
+      "employer_canonical": "Example Co R-11",
+      "title_canonical": "Example Title R-11",
+      "next_action": "",
+      "next_action_date": "",
+      "last_changed": "",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1012",
+      "role_id": "R1012",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "rejected",
+      "latest_stage_at": "2099-02-10",
+      "bucket": "closed",
+      "reached_stage": "applied",
+      "closed_as": "rejected",
+      "employer_canonical": "Example Co R-12",
+      "title_canonical": "Example Title R-12",
+      "next_action": "",
+      "next_action_date": "",
+      "last_changed": "",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1013",
+      "role_id": "R1013",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "rejected",
+      "latest_stage_at": "2099-02-10",
+      "bucket": "closed",
+      "reached_stage": "applied",
+      "closed_as": "rejected",
+      "employer_canonical": "Example Co R-13",
+      "title_canonical": "Example Title R-13",
+      "next_action": "",
+      "next_action_date": "",
+      "last_changed": "",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1014",
+      "role_id": "R1014",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "withdrawn",
+      "latest_stage_at": "2099-02-15",
+      "bucket": "closed",
+      "reached_stage": "hm_screen",
+      "closed_as": "withdrawn",
+      "employer_canonical": "Example Co R-14",
+      "title_canonical": "Example Title R-14",
+      "next_action": "",
+      "next_action_date": "",
+      "last_changed": "",
+      "next_actor": "",
+      "next_actor_source": ""
+    },
+    {
+      "application_id": "A1015",
+      "role_id": "R1015",
+      "sent_at": "2099-01-05",
+      "channel_group": "direct",
+      "counts_as_application": true,
+      "latest_stage": "declined_by_owner",
+      "latest_stage_at": "2099-02-20",
+      "bucket": "closed",
+      "reached_stage": "offer",
+      "closed_as": "declined_by_owner",
+      "employer_canonical": "Example Co R-15",
+      "title_canonical": "Example Title R-15",
+      "next_action": "",
+      "next_action_date": "",
+      "last_changed": "",
+      "next_actor": "",
+      "next_actor_source": ""
+    }
   ],
   "roles_without_application": [
-    {"role_id": "R-N0", "employer_canonical": "Example Co N0", "title_canonical": "Example Title N0", "pipeline_state": "pursue", "last_changed": "2099-01-15"},
-    {"role_id": "R-N1", "employer_canonical": "Example Co N1", "title_canonical": "Example Title N1", "pipeline_state": "pursue", "last_changed": "2099-01-15"},
-    {"role_id": "R-N2", "employer_canonical": "Example Co N2", "title_canonical": "Example Title N2", "pipeline_state": "exception_needed", "last_changed": "2099-01-15"},
-    {"role_id": "R-N3", "employer_canonical": "Example Co N3", "title_canonical": "Example Title N3", "pipeline_state": "discovered", "last_changed": "2099-01-15"},
-    {"role_id": "R-N4", "employer_canonical": "Example Co N4", "title_canonical": "Example Title N4", "pipeline_state": "watchlist", "last_changed": "2099-01-15"},
-    {"role_id": "R-N5", "employer_canonical": "Example Co N5", "title_canonical": "Example Title N5", "pipeline_state": "closed_posting_gone", "last_changed": "2099-01-15"},
-    {"role_id": "R-N6", "employer_canonical": "Example Co N6", "title_canonical": "Example Title N6", "pipeline_state": "closed_no_response", "last_changed": "2099-01-15"},
-    {"role_id": "R-N7", "employer_canonical": "Example Co N7", "title_canonical": "Example Title N7", "pipeline_state": "closed_by_owner", "last_changed": "2099-01-15"}
+    {
+      "pipeline_state": "pursue",
+      "last_changed": "2099-01-15"
+    },
+    {
+      "pipeline_state": "pursue",
+      "last_changed": "2099-01-15"
+    },
+    {
+      "pipeline_state": "exception_needed",
+      "last_changed": "2099-01-15"
+    },
+    {
+      "pipeline_state": "discovered",
+      "last_changed": "2099-01-15"
+    },
+    {
+      "pipeline_state": "watchlist",
+      "last_changed": "2099-01-15"
+    },
+    {
+      "pipeline_state": "closed_posting_gone",
+      "last_changed": "2099-01-15"
+    },
+    {
+      "pipeline_state": "closed_no_response",
+      "last_changed": "2099-01-15"
+    },
+    {
+      "pipeline_state": "closed_by_owner",
+      "last_changed": "2099-01-15"
+    }
   ],
   "interviews": [
-    {"interview_id": "Example interview_id", "date": "2099-12-31", "company": "Example company", "role_id": "Example role_id", "application_id": "Example application_id", "kind": "Example kind", "people": "Example people", "contact_ref": "Example contact_ref", "evidence_tier": "attested"},
-    {"interview_id": "Example interview_id", "date": "2099-01-15", "company": "Example company", "role_id": "Example role_id", "application_id": "Example application_id", "kind": "Example kind", "people": "Example people", "contact_ref": "2099-01-15", "evidence_tier": "attested"}
+    {
+      "date": "2099-12-31"
+    },
+    {
+      "date": "2099-01-15"
+    }
   ],
   "conversations": [
-    {"conversation_id": "Example conversation_id", "date": "2099-01-15", "start_time_pt": "Example start_time_pt", "duration_min": "Example duration_min", "medium": "Example medium", "platform": "Example platform", "people": "Example people", "company": "Example company", "role_id": "Example role_id", "application_id": "Example application_id", "purpose": "Example purpose", "interview_ref": "Example interview_ref", "contact_ref": "2099-01-15", "status": "Example status", "evidence_tier": "attested"}
+    {
+      "date": "2099-01-15"
+    }
   ],
   "generated_at": "2099-03-10T09:00:00Z",
   "funnel": {
-    "discovered": {"count": 3, "since": "2099-01-15", "note": "Example note"},
-    "applied": {"count": 15, "direct": 1, "via_recruiter": 1, "other": 1, "since": "2099-01-15", "note": "Example note"},
-    "engaged_recruiters": {"count": 1, "names": ["Example names"], "since": "2099-01-15"},
-    "spoken_with": {"count": 1, "names": ["Example names"], "by_medium": {"phone": 1}, "calls_by_medium": {"phone": 1}, "since": "2099-01-15", "floor": true, "note": "Example note"},
-    "met_in_person": {"count": 1, "names": ["Example names"], "since": "2099-01-15"},
-    "interviews": {"count": 2, "since": "2099-01-15", "source": "Example source"},
-    "offers": {"count": 2, "since": "2099-01-15"},
-    "offered": {"count": 1, "since": "2099-01-15", "note": "Example note"},
-    "accepted": {"count": 1, "since": "2099-01-15", "note": "Example note"},
-    "sighted": {"count": 5, "distinct_roles": 1, "since": "2099-01-15", "source": "Example source", "note": "Example note"},
-    "rejections": {"count": 2, "since": "2099-01-15"}
+    "discovered": {
+      "count": 23
+    },
+    "applied": {
+      "count": 15,
+      "direct": 1,
+      "via_recruiter": 1
+    },
+    "interviews": {
+      "count": 2
+    },
+    "offers": {
+      "count": 1
+    },
+    "rejections": {
+      "count": 2
+    },
+    "sighted": {
+      "count": 30
+    },
+    "offered": {
+      "count": 1
+    },
+    "accepted": {
+      "count": 0
+    }
   },
-  "display": {
-    "roles": [],
-    "withheld": 1,
-    "excluded_fields": ["Example excluded_fields"],
-    "note": "Example note"
-  }
+  "display": {}
 }
