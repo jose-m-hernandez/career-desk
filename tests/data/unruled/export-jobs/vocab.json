@@ -1,0 +1,29 @@
+{
+  "CLOSED_VOCAB": [
+    "discovered",
+    "watchlist",
+    "pursue",
+    "exception_needed",
+    "applied",
+    "interviewing",
+    "closed_posting_gone",
+    "closed_no_response",
+    "closed_by_owner",
+    "completed_no_further_action",
+    "dropped_from_marketplace"
+  ],
+  "STAGE_VOCAB": [
+    "applied",
+    "resume_to_recruiter",
+    "recruiter_screen",
+    "hm_screen",
+    "technical",
+    "onsite",
+    "offer",
+    "accepted",
+    "declined_by_owner",
+    "rejected",
+    "withdrawn",
+    "ghosted"
+  ]
+}

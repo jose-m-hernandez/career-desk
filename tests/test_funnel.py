@@ -14,10 +14,12 @@ from support import ROOT
 from test_jobs_page import keys_of
 
 from career_desk import funnel
+from career_desk.contract import Withheld
 from career_desk.loader import ENV_VAR
 from career_desk.page import build_page
 
-FIXTURE = ROOT / "fixtures" / "export-jobs-funnel"
+# Stage labels, a sixth-column key outside the list and label text the row refuses: past the intake checks.
+FIXTURE = support.UNRULED / "export-jobs-funnel"
 FRESH = datetime.datetime(2099, 3, 12, 12, 0)
 TITLE = "Jobs: stage funnel"
 
@@ -60,12 +62,40 @@ class TestNumbers(unittest.TestCase):
         self.assertEqual((chart["unplotted"], chart["columns"][0]["marks"]), (1, []))
 
 
+class TestStageLabels(unittest.TestCase):
+    def test_an_empty_or_missing_stage_shows_its_key_and_a_row_with_neither_shows_a_dash(self):
+        chart = funnel.build_chart({
+            "roles_funnel": [{"stage": "", "key": "applied", "count": 5}, {"stage": "Beta", "key": "recruiter_screen", "count": 4},
+                             {"stage": "", "key": "", "count": 3}, {"key": "onsite", "count": 2}, {"count": 1}],
+            "live": [], "exits": {},
+        })
+        self.assertEqual([c["label"] for c in chart["columns"]], ["applied", "Beta", "", "onsite", None])
+        self.assertEqual([funnel.stage_label(r) for r in ({"stage": "", "key": "offer"}, {"stage": "", "key": None})],
+                         ["offer", None])  # the page reads None and "" as the dash
+        pending = funnel.build_chart({"roles_funnel": [{"stage": "", "key": "offer"}, {"stage": "Gamma", "key": "x"}], "live": [], "exits": {}})
+        self.assertEqual(pending["pending"], ["offer", "Gamma"])  # a pending row takes the same label
+
+
+class TestWithheldWords(unittest.TestCase):
+    def test_a_withheld_word_matches_no_column_even_beside_a_real_dash(self):
+        dash = "\u2013"  # what a withheld word reads as, and also a word an export may send
+        row = {"days_since_last_event": 1, "channel_group": "direct"}
+        chart = funnel.build_chart({
+            "roles_funnel": [{"stage": "Alpha", "key": Withheld(), "count": 5}, {"stage": "Beta", "key": dash, "count": 4}],
+            "live": [dict(row, application_id="app-a01", stage=Withheld()), dict(row, application_id="app-a02", stage=dash)],
+            "exits": {},
+        })
+        self.assertEqual([len(c["marks"]) for c in chart["columns"]], [0, 1])  # the real dash, in the real column
+        self.assertEqual(chart["unplotted"], 1)
+
+
 class FunnelPageCase(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp()).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.export = self.tmp / "export"
         shutil.copytree(FIXTURE, self.export)
+        support.unruled(self)
 
     def edit(self, change):
         path = self.export / "export.json"
@@ -110,7 +140,7 @@ class TestPanel(FunnelPageCase):
         self.assertLess(text.index(f"<h3>{TITLE}</h3>"), text.index("<h3>Jobs: funnel and live applications</h3>"))
         panel = self.panel(text)
         self.assertIn("32% of Seen", panel)
-        self.assertIn("now: 4 live. Left here: Ghosted 4, Rejected 2", panel)  # the narrow row
+        self.assertIn("now: 4 live. Left here: No reply 4, Rejected 2", panel)  # the narrow row
 
     def test_marks_sit_in_their_columns(self):
         marks = self.marks(self.panel())
@@ -119,7 +149,7 @@ class TestPanel(FunnelPageCase):
 
     def test_exit_chips_and_the_exit_with_no_column(self):
         panel = self.panel()
-        self.assertEqual(self.chips(panel), [[], [], [], [("Ghosted", "4"), ("Rejected", "2")], [], [("Withdrawn", "1")], []])
+        self.assertEqual(self.chips(panel), [[], [], [], [("No reply", "4"), ("Rejected", "2")], [], [("Withdrawn", "1")], []])
         self.assertIn("1 exit at a stage with no column is left out.", panel)
         self.assertNotIn("not plotted", panel)
 
@@ -140,7 +170,7 @@ class TestPanel(FunnelPageCase):
         for bad in (None, "many", True, -1):
             with self.subTest(bad=bad):
                 self.edit(lambda d: d["roles_funnel"][1].__setitem__("count", bad))
-                run = support.run_desk(self.export, "render", "--out", str(self.tmp / "out"))
+                run = support.run_desk(self.export, "render", "--out", str(self.tmp / "out"), command=support.DESK_UNRULED)
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertNotIn("Traceback", run.stderr)
                 text = self.page()
@@ -152,7 +182,7 @@ class TestPanel(FunnelPageCase):
     def test_a_funnel_row_missing_its_count_or_stage_key_still_renders(self):
         # A row with a key absent must not stop render. The count case pins its pending line below; the stage case pins only the exit code and no Traceback on stderr.
         self.edit(lambda d: d["roles_funnel"][1].pop("count"))
-        run = support.run_desk(self.export, "render", "--out", str(self.tmp / "out"))
+        run = support.run_desk(self.export, "render", "--out", str(self.tmp / "out"), command=support.DESK_UNRULED)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertNotIn("Traceback", run.stderr)
         text = self.page()
@@ -163,7 +193,7 @@ class TestPanel(FunnelPageCase):
         shutil.rmtree(self.export)
         shutil.copytree(FIXTURE, self.export)
         self.edit(lambda d: d["roles_funnel"][1].pop("stage"))
-        run = support.run_desk(self.export, "render", "--out", str(self.tmp / "out"))
+        run = support.run_desk(self.export, "render", "--out", str(self.tmp / "out"), command=support.DESK_UNRULED)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertNotIn("Traceback", run.stderr)
 
@@ -192,7 +222,51 @@ class TestPanel(FunnelPageCase):
         self.assertIn('<div class="fx-label">\u2013</div>', self.panel(text))
         # The unsent title and, in the older table, this label: the chart adds nothing to the count.
         self.assertEqual(keys_of(text).keys["page.redacted"], "2")
-        self.assertEqual(keys_of(self.page(ROOT / "fixtures" / "export-jobs-page")).keys["page.redacted"], "1")
+        self.assertEqual(keys_of(self.page(support.UNRULED / "export-jobs-page")).keys["page.redacted"], "1")
+
+    def test_the_panel_does_not_say_where_the_funnel_starts(self):
+        self.assertIn('<p class="quiet">Roles that ever reached each stage.</p>', self.panel())
+        self.assertNotIn("starts at applied", self.page())
+
+    def test_a_long_stage_name_has_a_break_point_after_each_underscore_in_both_forms(self):
+        self.edit(lambda d: d["roles_funnel"][1].update(stage="Resume_to_recruiter"))
+        panel = self.panel()
+        self.assertIn('<div class="fx-label">Resume_<wbr>to_<wbr>recruiter</div>', panel)  # the wide form
+        self.assertIn('<span class="fx-label">Resume_<wbr>to_<wbr>recruiter</span>', panel)  # the narrow form
+
+    def test_an_unnamed_stage_key_is_shown_by_its_word_never_as_the_code(self):
+        self.edit(lambda d: d["roles_funnel"][1].update(stage="", key="resume_to_recruiter"))
+        panel = self.panel()
+        self.assertIn('<div class="fx-label">Resume to recruiter</div>', panel)
+        self.assertNotIn("resume_", panel)
+        self.edit(lambda d: d["roles_funnel"][1].update(stage="", key="some_new_code"))
+        panel = self.panel()
+        self.assertIn('<div class="fx-label">some_<wbr>new_<wbr>code</div>', panel)  # no word: the code itself
+        self.assertNotIn("stage not known", panel)
+
+    def test_a_withheld_key_stage_or_id_matches_nothing_and_stays_counted(self):
+        mark = chr(0x2069)
+        vocab = self.export / "vocab.json"
+        words = json.loads(vocab.read_text(encoding="utf-8"))
+        words["STAGE_VOCAB"].append("applied" + mark)
+        vocab.write_text(json.dumps(words), encoding="utf-8")
+
+        def plant(d):
+            d["roles_funnel"][1]["key"] = "triaged" + mark  # the Triaged column
+            d["applications"][0]["latest_stage"] = "applied" + mark  # both become the dash: they must not meet
+            d["applications"][1]["application_id"] = "app-a02" + mark
+
+        self.edit(plant)
+        text = self.page()
+        self.assertNotIn(mark, text)
+        panel = self.panel(text)
+        self.assertEqual([col for col, _, _ in self.marks(panel)], [3, 3, 3, 4, 5, 6])  # app-a02 keeps its mark
+        self.assertIn("1 live application is not plotted: its stage has no column here.", panel)
+        self.assertEqual(keys_of(text).keys["funnel.chart.live_count"], "7")  # 6 marks and the 1 said
+        self.assertEqual(self.column_figures(text, "count"), ["2000", "640", "150", "60", "8", "3", "4"])
+        run = support.run_desk(self.export, "dump", command=support.DESK_UNRULED)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(json.loads(run.stdout)["jobs_funnel"]["roles_funnel"][1]["key"], "\u2013")
 
     def test_no_link_image_script_or_external_reference(self):
         text = self.page()

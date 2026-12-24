@@ -16,7 +16,7 @@ from support import ROOT
 from career_desk.contract import Refusal
 from career_desk.loader import ENV_VAR
 
-PROC = ROOT / "fixtures" / "export-jobs-processes"
+PROC = support.UNRULED / "export-jobs-processes"  # read straight by the view, and dumped past the intake checks
 PLANT_NOTE = "PLANTED-NOTE-4c2e"
 # Deliberate test input: an invented amount-shaped value that the guard must withhold.
 PAY = "$12,345"
@@ -45,7 +45,7 @@ def rule_of(d=None, dl=None):
 def run_dump(folder):
     env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
     env.update({ENV_VAR: str(folder), "PYTHONPATH": str(ROOT / "src")})
-    return subprocess.run([sys.executable, "-B", "-m", "career_desk", "dump"], capture_output=True, text=True, env=env, cwd=str(ROOT))
+    return subprocess.run([*support.DESK_UNRULED, "dump"], capture_output=True, text=True, env=env, cwd=str(ROOT))
 
 
 class TestProcesses(unittest.TestCase):

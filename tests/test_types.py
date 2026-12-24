@@ -222,10 +222,13 @@ class TestExport(ExportCase):
         for key, rule in (("file", "manifest row"), ("schema", "schema"), ("freshness", "freshness")):
             with self.subTest(key=key):
                 support.use_fixture(self.export, "export")
+                if key == "file":  # the row's own file, named by nothing after the edit
+                    support.move_out(self.export, "applications-index.csv")
                 support.edit_row(self.export, 0, **{key: [support.PLANT]})
                 self.assert_row_refused(f"applications-index: {rule}", None if key == "schema" else rule)
 
     def test_no_entry_keeps_a_value_that_cannot_be_hashed(self):
+        support.move_out(self.export, "trail-A4071.csv")  # row 2's file, named by nothing after the edit
         support.edit_row(self.export, 1, name=["a"], file=["b"], schema={"c": 1}, freshness=["d"], application_id=["e"])
         _, entries = read_export(self.env(), support.SCHEMA_DIR)
         for entry in entries:
@@ -239,7 +242,9 @@ class TestExport(ExportCase):
                                  # longer than a file name may be: the system's own error quotes it
                                  ("file", "ZZPLANTED" * 100, "path"), ("schema", "ZZPLANTED" * 100, "schema")):
             with self.subTest(value=value):
-                shutil.copy(support.FIXTURE_EXPORT / "manifest.json", self.export / "manifest.json")
+                support.use_fixture(self.export, "export")
+                if key == "file":  # the row's own file, named by nothing after the edit
+                    support.move_out(self.export, "applications-index.csv")
                 self.edit_manifest(lambda f: f[0].__setitem__(key, value))
                 # Python 3.15 reads an over-long file name as missing; 3.9 raises and says path. Both print no name.
                 if key == "file" and value == "ZZPLANTED" * 100:
@@ -251,7 +256,10 @@ class TestExport(ExportCase):
         load_export(self.env(), support.SCHEMA_DIR)  # control: the shipped names
         (self.export / "trail-A4071.csv").rename(self.export / "ZZPLANTED.csv")
         self.edit_manifest(lambda f: f[1].__setitem__("file", "ZZPLANTED.csv"))
-        self.assertEqual(self.refusal(), "trail: trail file name")
+        with self.assertRaises(Refusal) as ctx:  # a name of the sender's choosing: never opened
+            load_export(self.env(), support.SCHEMA_DIR)
+        self.assertEqual(ctx.exception.rule, "unlisted")
+        self.assertNotIn(support.PLANT, str(ctx.exception))
         # another application's shape of name is refused too
         (self.export / "ZZPLANTED.csv").rename(self.export / "trail-A2915.csv")
         self.edit_manifest(lambda f: f[1].__setitem__("file", "trail-A2915.csv"))

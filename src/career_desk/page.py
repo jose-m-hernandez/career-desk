@@ -1,8 +1,9 @@
 """Render the first page: one static index.html from the export, nothing else.
 
 Read-only on the export. Writes one file, <out>/index.html. No script, no
-remote file, no href: a link is drawn as text. Every cell is escaped. Stage
-and kind are printed as given: never counted, grouped, coloured or sorted.
+remote file, no href: a link is drawn as text. Every cell is escaped. A stage
+is shown by its word (words.py) and kind as given. Times are shown in the
+rendering machine's local zone.
 Names (company, role, employer, title) and evidence are each isolated in <bdi>,
 so a right-to-left value cannot reorder the text around it.
 """
@@ -17,13 +18,24 @@ from pathlib import Path
 
 from .contract import _OPAQUE_ID, Refusal
 from .loader import ENV_VAR, EXPORT_SCHEMA, INDEX_SCHEMA, TRAIL_SCHEMA, VOCAB_SCHEMA, export_dir, read_export
+from .steps import STEPS_SCHEMA
+from .words import stage_word
 
 STALE_DAYS = 14
+FUTURE_DAYS = 1
+FUTURE = "date is in the future"
+DEADLINE_SCHEMA = "deadline"
+# Index stage words that fold under Closed.
+CLOSED_STAGES = frozenset((
+    "closed_posting_gone", "closed_no_response", "closed_by_owner", "completed_no_further_action",
+    "dropped_from_marketplace", "declined_by_owner", "rejected", "withdrawn", "ghosted",
+))
 _STAMP = "%Y-%m-%dT%H:%M:%SZ"
 _NOT_SHOWN = "not shown"  # what a cell says when a manifest word is not in its closed shape
+_NOT_IN_INDEX = "not in the index"  # in place of an application id the index does not have
 
 _CSS = """
-:root { color-scheme: light; --background: oklch(0.992 0 0); --foreground: #222222; --subtle: #6d6d6d; --rule: oklch(0.922 0 0); --muted: oklch(0.97 0 0); --stale: oklch(0.46 0.17 300); --late: #b42318; --ok: #1a7f37; --card: oklch(1 0 0); --diagram-edge: oklch(0.556 0 0); }
+:root { color-scheme: light dark; --background: oklch(0.992 0 0); --foreground: #222222; --subtle: #6d6d6d; --rule: oklch(0.922 0 0); --muted: oklch(0.97 0 0); --stale: oklch(0.46 0.17 300); --late: #b42318; --ok: #1a7f37; --card: oklch(1 0 0); --diagram-edge: oklch(0.556 0 0); }
 body { font: 14px/21px system-ui, sans-serif; color: var(--foreground); background: var(--background); margin: 0; padding: 32px 16px; }
 main { max-width: 1152px; margin: 0 auto; }
 h1 { font-size: 20px; line-height: 28px; font-weight: 500; margin: 0 0 4px; }
@@ -31,6 +43,10 @@ h3 { font-size: 15px; line-height: 22px; font-weight: 500; margin: 0 0 2px; }
 .quiet { font-size: 13px; line-height: 20px; color: var(--subtle); margin: 0; }
 .src { font-size: 13px; line-height: 20px; color: var(--subtle); margin: 0 0 10px; }
 .stale { color: var(--stale); font-weight: 500; }
+.warn, .warnmark { color: var(--late); font-weight: 500; margin: 8px 0 0; }
+.warnmark { font-size: 13px; line-height: 20px; margin: 0 0 4px; }
+summary { cursor: pointer; font-size: 13px; line-height: 20px; margin: 8px 0; }
+.sources { margin-top: 16px; min-width: 0; }
 .fail { color: var(--late); font-weight: 500; }
 .ok { color: var(--ok); }
 .stack { display: grid; gap: 16px; margin-top: 16px; }
@@ -40,6 +56,14 @@ h3 { font-size: 15px; line-height: 22px; font-weight: 500; margin: 0 0 2px; }
   linear-gradient(to left, var(--background) 30%, transparent) right center / 24px 100% no-repeat local,
   linear-gradient(to right, oklch(0.8 0 0 / 55%), transparent) left center / 10px 100% no-repeat scroll,
   linear-gradient(to left, oklch(0.8 0 0 / 55%), transparent) right center / 10px 100% no-repeat scroll; }
+@media (prefers-color-scheme: dark) {
+  :root { --background: oklch(0.145 0 0); --foreground: oklch(0.985 0 0); --subtle: #909090; --rule: oklch(1 0 0 / 15%); --muted: oklch(0.269 0 0); --stale: oklch(0.72 0.17 300); --late: #e86747; --ok: #3fb950; --card: oklch(0.205 0 0); --diagram-edge: oklch(0.556 0 0); }
+  .scroll { background:
+    linear-gradient(to right, var(--background) 30%, transparent) left center / 24px 100% no-repeat local,
+    linear-gradient(to left, var(--background) 30%, transparent) right center / 24px 100% no-repeat local,
+    linear-gradient(to right, var(--muted), transparent) left center / 10px 100% no-repeat scroll,
+    linear-gradient(to left, var(--muted), transparent) right center / 10px 100% no-repeat scroll; }
+}
 .hint { display: none; font-size: 12px; line-height: 18px; color: var(--subtle); margin: 8px 0 0; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rule); font-weight: 400; white-space: nowrap; }
@@ -48,6 +72,11 @@ tr:last-child td { border-bottom: 0; }
 tr.sel td { background: var(--muted); font-weight: 500; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
 .dim { color: var(--subtle); }
+/* Applications has the most columns: its words and links wrap, and on a narrow screen (390 px) the table scrolls inside its panel. */
+table.apps th, table.apps td { white-space: normal; vertical-align: top; }
+table.apps td.nw, table.apps td.mono { white-space: nowrap; }
+table.apps td.brk { overflow-wrap: anywhere; }
+@media (min-width: 1024px) { table.apps td.linkish { width: 24%; } }
 .tag { display: inline-block; border: 1px solid var(--rule); border-radius: 4px; padding: 0 6px; font-size: 12px; color: var(--subtle); }
 .tag.corr, .tag.pick { color: var(--foreground); border-color: var(--foreground); }
 .linkish { text-decoration: underline; text-underline-offset: 2px; }
@@ -112,6 +141,8 @@ h4 { font-size: 14px; line-height: 21px; font-weight: 500; margin: 0 0 4px; }
   th, td { white-space: normal; padding-right: 10px; vertical-align: top; }
   td.nw, th.nw, td.mono { white-space: nowrap; }
   td.brk { white-space: normal; overflow-wrap: anywhere; min-width: 120px; }
+  /* the longest label in the deadline table: unwrapped, it pushes the values past the right edge */
+  td:has(+ td[data-key="deadline.hidden"]) { white-space: normal; }
   .hint { display: block; }
 }
 """
@@ -128,9 +159,11 @@ def isolate(value):
 
 
 def _app_id(entry):
-    """The manifest's application_id, shown only when it is id-shaped."""
+    """The manifest's application_id, shown only when it is id-shaped and in the index."""
     value = entry.application_id
-    return value if value and _OPAQUE_ID.fullmatch(value) else _NOT_SHOWN
+    if not (value and _OPAQUE_ID.fullmatch(value)):
+        return _NOT_SHOWN
+    return _NOT_IN_INDEX if entry.orphan else value
 
 
 def _schema_id(entry):
@@ -140,9 +173,11 @@ def _schema_id(entry):
 
 def _file(entry):
     """The manifest's file name, shown only when it is the one name its feed may have."""
+    if entry.orphan:  # its file name holds the unmatched id
+        return _NOT_SHOWN
     if entry.schema == TRAIL_SCHEMA:
         app = _app_id(entry)
-        ok = app != _NOT_SHOWN and entry.file == f"trail-{app}.csv"
+        ok = app not in (_NOT_SHOWN, _NOT_IN_INDEX) and entry.file == f"trail-{app}.csv"
     else:
         ok = entry.schema_doc is not None and entry.file == f"{entry.schema}.{entry.schema_doc.get('format')}"
     return entry.file if ok else _NOT_SHOWN
@@ -155,10 +190,34 @@ def _parse_stamp(stamp):
         return None
 
 
+def _in_zone(when):
+    """A naive UTC time in the rendering machine's local zone."""
+    return when.replace(tzinfo=datetime.timezone.utc).astimezone()
+
+
+def _local_text(when):
+    local = _in_zone(when)
+    return f"{local:%Y-%m-%d %H:%M} {local.tzname()}"
+
+
 def _shown(stamp):
-    """2099-01-15T09:00:00Z -> 2099-01-15 09:00 (UTC, as given)."""
+    """2099-01-15T09:00:00Z -> 2099-01-15 01:00 PST (on a machine in that zone).
+
+    A time the local zone pushes past the first or last year is shown as given.
+    """
     when = _parse_stamp(stamp)
-    return when.strftime("%Y-%m-%d %H:%M") if when else ""
+    if when is None:
+        return ""
+    try:
+        return _local_text(when)
+    except OverflowError:
+        return stamp
+
+
+def _future(stamp, now):
+    """Whether the stamp is more than FUTURE_DAYS after the render time."""
+    when = _parse_stamp(stamp)
+    return when is not None and when - now > datetime.timedelta(days=FUTURE_DAYS)
 
 
 def _stale_days(stamp, now):
@@ -183,20 +242,26 @@ def _refuse_unchecked_words(entries):
     if any(x.schema == VOCAB_SCHEMA and x.state == "ok" for x in entries):
         return
     for entry in entries:
-        if entry.schema == EXPORT_SCHEMA and entry.state == "ok" and entry.schema_doc.get("vocab_refs"):
+        if entry.schema == EXPORT_SCHEMA and entry.state == "ok":
             entry.fail("refused", Refusal(f"{entry.label}: freshness", "freshness"))
+
+
+def _td_html(inner, cls=""):
+    return f'<td class="{cls}">{inner}</td>' if cls else f"<td>{inner}</td>"
 
 
 def _td(value, cls=""):
     return f'<td class="{cls}">{e(value)}</td>' if cls else f"<td>{e(value)}</td>"
 
 
-def _table(head, body_rows, hint):
+def _table(head, body_rows, hint, cls=""):
+    attr = f' class="{cls}"' if cls else ""
     heads = "".join(f"<th>{e(h)}</th>" for h in head)
     return (
-        f'<div class="scroll"><table><thead><tr>{heads}</tr></thead><tbody>\n'
+        f'<div class="scroll"><table{attr}><thead><tr>{heads}</tr></thead><tbody>\n'
         + "\n".join(body_rows)
-        + f'\n</tbody></table></div>\n<p class="hint">{e(hint)}</p>'
+        + "\n</tbody></table></div>"
+        + (f'\n<p class="hint">{e(hint)}</p>' if hint else "")
     )
 
 
@@ -205,6 +270,8 @@ def _panel(title, src_html, body_html):
 
 
 def _stale_mark(entry, now):
+    if _future(entry.freshness, now):
+        return f' <span class="stale">· {FUTURE}</span>'
     days = _stale_days(entry.freshness, now)
     return f' <span class="stale">· stale, {days} d</span>' if days is not None else ""
 
@@ -226,6 +293,9 @@ def _feeds_panel(entries, now):
         elif entry.state == "refused":
             state = '<td class="fail">refused</td>'
             as_of = f'<td class="nw">{e(_shown(entry.freshness))}</td>'
+        elif _future(entry.freshness, now):
+            state = f'<td class="stale">{FUTURE}</td>'
+            as_of = f'<td class="nw">{e(_shown(entry.freshness))}</td>'
         elif days is not None:
             state = f'<td class="stale nw">stale, {days} d</td>'
             as_of = f'<td class="nw">{e(_shown(entry.freshness))}</td>'
@@ -237,7 +307,7 @@ def _feeds_panel(entries, now):
             f"<tr>{_td(entry.label)}{state}{app}"
             f"{_td(_file(entry), 'mono brk')}{_td(_schema_id(entry), 'mono')}{as_of}</tr>"
         )
-    table = _table(["Feed", "State", "Application", "File", "Schema", "As of (UTC)"], rows,
+    table = _table(["Feed", "State", "Application", "File", "Schema", "As of"], rows,
                    "Scroll sideways for the file, schema and as-of columns.")
     return _panel("Feeds", "Source: the manifest, one row per feed; a trail row names its application.", table)
 
@@ -261,9 +331,9 @@ def _pick(index_rows, trail_by_app, select):
     return index_rows[0]
 
 
-def _apps_panel(index, trail_by_app, selected, now):
-    rows = []
-    for row in index.rows:
+def _apps_panel(index, trail_by_app, selected, now, steps_by_id, export_ids):
+    ranked, closed = [], []
+    for position, row in enumerate(index.rows):
         trail = trail_by_app.get(row["id"])
         if trail is None:
             cell = '<td class="dim nw">no trail yet</td>'
@@ -276,16 +346,36 @@ def _apps_panel(index, trail_by_app, selected, now):
         is_sel = row is selected
         tag = ' <span class="tag pick">selected</span>' if is_sel else ""
         tr_open = '<tr class="sel">' if is_sel else "<tr>"
-        rows.append(
+        is_closed = row["stage"] in CLOSED_STAGES
+        step = None if is_closed else steps_by_id.get(row["id"])
+        if step is not None:
+            next_cell = _td_html(step[1], "brk")
+        elif is_closed:
+            next_cell = '<td class="dim">none</td>'
+        elif row["id"] in export_ids:  # the export has the row, and it is empty
+            next_cell = '<td class="dim nw">no next step</td>'
+        else:
+            next_cell = '<td class="dim">next step not known</td>'
+        html_row = (
             f'{tr_open}{_td(row["id"], "mono")}<td>{isolate(row["company"])}{tag}</td>'
-            f'{_td(row["stage"])}<td>{isolate(row["role"])}</td>{_td(row["last_change"], "nw")}{cell}'
+            f'{_td(stage_word(row["stage"]))}{next_cell}<td>{isolate(row["role"])}</td>{_td(row["last_change"], "nw")}{cell}'
             f'{_td(row["link"], "linkish brk")}</tr>'
         )
-    table = _table(["Id", "Company", "Stage", "Role", "Last change", "Trail", "Link"], rows,
-                   "Scroll sideways for the trail and link columns.")
-    src = (f"Source: {e(_file(index))}, {len(index.rows)} rows. As of {e(_shown(index.freshness))} UTC"
-           f"{_stale_mark(index, now)}. Stage is printed as the file gives it. One row is selected; its trail is below.")
-    return _panel("Applications", src, table)
+        if is_closed:
+            closed.append(html_row)
+        else:
+            key = (0, *step[0], position) if step is not None else (1, False, datetime.date.max, position)
+            ranked.append((key, html_row))
+    head = ["Id", "Company", "Stage", "Next step", "Role", "Last change", "Trail", "Link"]
+    if ranked:
+        body = _table(head, [html_row for _, html_row in sorted(ranked)], "Scroll sideways for the trail and link columns.", "apps")
+    else:
+        body = '<p class="quiet">Nothing open.</p>'
+    if closed:
+        body += f"\n<details>\n<summary>Closed ({len(closed)})</summary>\n{_table(head, closed, '', 'apps')}\n</details>"
+    src = (f"Source: {e(_file(index))}, {len(index.rows)} rows. As of {e(_shown(index.freshness))}"
+           f"{_stale_mark(index, now)}. Open ones first, by next date. One row is selected; its trail is below.")
+    return _panel("Applications", src, body)
 
 
 def _trail_panel(entry, selected, now):
@@ -308,9 +398,9 @@ def _trail_panel(entry, selected, now):
             f'<tr>{_td(row["id"], "mono")}{kind_cell}{corrects}{_td(_shown(row["when"]), "nw")}'
             f'<td class="brk">{isolate(row["evidence"])}</td>{check}</tr>'
         )
-    table = _table(["Id", "Kind", "Corrects", "When (UTC)", "Evidence", "Checksum"], body_rows,
+    table = _table(["Id", "Kind", "Corrects", "When", "Evidence", "Checksum"], body_rows,
                    "Scroll sideways for the time, evidence and checksum columns.")
-    src = (f"Source: {e(_file(entry))}, {len(entry.rows)} rows, in file order. As of {e(_shown(entry.freshness))} UTC"
+    src = (f"Source: {e(_file(entry))}, {len(entry.rows)} rows, in file order. As of {e(_shown(entry.freshness))}"
            f"{_stale_mark(entry, now)}. Structure only: the trail holds ids, kinds, times and checksums; free text is not part of this feed.")
     note = ('<p class="quiet" style="margin-top:8px">Checksum shows its first 12 characters; the full 64 is the cell\'s tooltip. '
             "A row that corrects another names the earlier id in the same file. Evidence is a label; the Desk never opens what it names.</p>")
@@ -318,14 +408,14 @@ def _trail_panel(entry, selected, now):
 
 
 def _extra_refusals(entries, selected_id, now_text):
-    """A refused trail feed that is not the selected application's (an orphan, say)."""
+    """(entry, panel) for a refused trail feed that is not the selected application's (an orphan, say)."""
     panels = []
     for entry in entries:
         if entry.schema != TRAIL_SCHEMA or entry.state != "refused" or entry.application_id == selected_id:
             continue
         who = f": {e(_app_id(entry))}" if entry.application_id else ""
         body = _refused_body(entry.rule) + '\n<p class="quiet">The other feeds still show. Fix the export and render again.</p>'
-        panels.append(_panel(f"Trail{who}", f"Source: {e(_file(entry))}. Refused at {e(now_text)} UTC.", body))
+        panels.append((entry, _panel(f"Trail{who}", f"Source: {e(_file(entry))}. Refused at {e(now_text)}.", body)))
     return panels
 
 
@@ -340,63 +430,96 @@ def _page(inner):
 def _empty_page(note):
     return _page(
         '<h1>Career Desk</h1>\n<p class="src">Source: the export. No feed found.</p>\n'
+        '<p class="src">Working view. Not a record.</p>\n'
         f'<div class="empty">No feed found. Set <code>{ENV_VAR}</code> to the folder holding the export, then render again. '
         f"The page never shows zeros for a missing feed.{note}</div>"
     )
 
 
-def build_page(env=None, schema_dir=None, now=None, select=None):
-    """Return (html text, export root). Raises Refusal for the variable or --select."""
+def build_page(env=None, schema_dir=None, now=None, select=None, lacking=None):
+    """Return (html text, export root). Raises Refusal for the variable, an unlisted item or --select.
+
+    lacking, when a list, gets the refusal line of each export feed that lacks a required key.
+    """
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) if now is None else now
-    now_text = now.strftime("%Y-%m-%d %H:%M")
+    now_text = _local_text(now)
     try:
         root, entries = read_export(env, schema_dir)
     except Refusal as err:
-        if err.rule == "variable":
+        if err.rule in ("variable", "unlisted"):  # no page at all; one already in --out stays as it is
             raise
         if err.rule == "manifest missing":
             return _empty_page(""), export_dir(env)
         return _empty_page(f' The manifest was refused, rule <span class="mono">{e(err.rule)}</span>.'), export_dir(env)
     if not entries:
         return _empty_page(""), root
+    if lacking is not None:
+        lacking.extend(x.reason for x in entries if x.lacks_key)
     _apply_freshness(entries)
     _refuse_unchecked_words(entries)
+    from . import desk  # imported here: desk imports this module's helpers
+
+    def trail_mark(panel_html, entry=None):
+        """A trail panel is marked by the index and by its own trail feed, never by another's."""
+        own = [x for x in entries if x.schema == INDEX_SCHEMA] + ([entry] if entry is not None else [])
+        return desk.mark(panel_html, own, (INDEX_SCHEMA, TRAIL_SCHEMA), now)
+
+    model = desk.read_model(entries)  # first: it refuses a feed whose view cannot be built
     index = next((x for x in entries if x.schema == INDEX_SCHEMA), None)
     read_n = sum(x.state == "ok" for x in entries)  # a missing feed is neither read nor refused
     refused_n = sum(x.state == "refused" for x in entries)
     refused_text = f", {refused_n} refused" if refused_n else ""
-    head = (f'<h1>Career Desk</h1>\n<p class="src">Source: the export, {read_n} feeds read{refused_text}. Checked {e(now_text)} UTC.</p>')
-    parts = [_feeds_panel(entries, now)]
+    head = (f'<h1>Career Desk</h1>\n<p class="src">Source: the export, {read_n} feeds read{refused_text}. Checked {e(now_text)}.</p>\n'
+            '<p class="src">Working view. Not a record.</p>')
+    # Applications draws and orders "Next step" from the export, so the export and its vocab mark it too.
+    apps_schemas = (INDEX_SCHEMA, EXPORT_SCHEMA, VOCAB_SCHEMA) + desk.refused_deadline(entries)
+
+    def apps_mark(panel_html):
+        return desk.mark(panel_html, entries, apps_schemas, now)
+
+    parts = []
     if index is None or index.state == "missing":
-        parts.append(_no_feed_panel("Applications", "applications-index.csv"))
-        parts.append(_panel("Trail", "Source: the manifest's trail files. Not shown.",
-                            '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>'))
-        parts.extend(_extra_refusals(entries, None, now_text))
+        parts.append(apps_mark(_no_feed_panel("Applications", "applications-index.csv")))
+        parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files. Not shown.",
+                                       '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>')))
+        parts.extend(trail_mark(html_, x) for x, html_ in _extra_refusals(entries, None, now_text))
     elif index.state == "refused":
-        parts.append(_panel("Applications", f"Source: {e(_file(index))}. Refused at {e(now_text)} UTC.", _refused_body(index.rule)))
-        parts.append(_panel("Trail", "Source: the manifest's trail files. Not shown.",
-                            '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>'))
+        parts.append(apps_mark(_panel("Applications", f"Source: {e(_file(index))}. Refused at {e(now_text)}.", _refused_body(index.rule))))
+        parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files. Not shown.",
+                                       '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>')))
     else:
         ids = {row["id"] for row in index.rows}
         trail_by_app = {x.application_id: x for x in entries
                         if x.schema == TRAIL_SCHEMA and x.application_id in ids}
         selected = _pick(index.rows, trail_by_app, select)
-        parts.append(_apps_panel(index, trail_by_app, selected, now))
+        export_ids = {a.get("application_id") for a in model["applications"]} if model is not None else set()
+        parts.append(apps_mark(_apps_panel(index, trail_by_app, selected, now, desk.next_steps(index.rows, model), export_ids)))
         if selected is None:
-            parts.append(_panel("Trail", "Source: the manifest's trail files.", '<p class="quiet">No application rows, so no trail is shown.</p>'))
+            parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files.", '<p class="quiet">No application rows, so no trail is shown.</p>')))
         else:
-            parts.append(_trail_panel(trail_by_app.get(selected["id"]), selected, now))
-        parts.extend(_extra_refusals(entries, selected["id"] if selected else None, now_text))
+            own = trail_by_app.get(selected["id"])
+            parts.append(trail_mark(_trail_panel(own, selected, now), own))
+        parts.extend(trail_mark(html_, x) for x, html_ in _extra_refusals(entries, selected["id"] if selected else None, now_text))
     from .jobs_page import jobs_panels  # imported here: jobs_page imports this module's helpers
-    parts.extend(jobs_panels(entries, now))
+    jobs = jobs_panels(entries, now)
+    parts.extend(desk.mark(x, entries, (EXPORT_SCHEMA, VOCAB_SCHEMA, DEADLINE_SCHEMA) if "<h3>Jobs: deadline</h3>" in x
+                           else (EXPORT_SCHEMA, VOCAB_SCHEMA), now)
+                 for x in jobs)
     from .steps_page import steps_panel  # imported here: steps_page imports this module's helpers
-    parts.append(steps_panel(entries, now))
-    return _page(head + '\n<div class="stack">\n' + "\n".join(parts) + "\n</div>"), root
+    # A card's company and role are the index's, so the index marks a panel that draws cards.
+    feeds = [x for x in entries if x.schema == STEPS_SCHEMA]
+    cards = len(feeds) == 1 and feeds[0].state == "ok" and bool(feeds[0].rows[0]["applications"])
+    schemas = (STEPS_SCHEMA, INDEX_SCHEMA) if cards else (STEPS_SCHEMA,)
+    parts.append(desk.mark(steps_panel(entries, now), entries, schemas, now))
+    top = "\n".join(x for x in (desk.warning(entries, now), desk.faults(model)) if x)
+    parts.insert(0, desk.due(entries, model, now))
+    parts.append(desk.sources(entries, model, now, _feeds_panel(entries, now)))
+    return _page(head + ("\n" + top if top else "") + '\n<div class="stack">\n' + "\n".join(parts) + "\n</div>"), root
 
 
-def render(out, env=None, schema_dir=None, now=None, select=None):
+def render(out, env=None, schema_dir=None, now=None, select=None, lacking=None):
     """Write <out>/index.html and nothing else. Returns the file's path."""
-    text, root = build_page(env, schema_dir, now, select)
+    text, root = build_page(env, schema_dir, now, select, lacking)
     out = Path(out).resolve()
     if out == root or root in out.parents:
         raise Refusal("--out is inside the export folder; the Desk never writes there. Name another folder.", "out")
@@ -431,10 +554,14 @@ def main(argv=None):
     parser.add_argument("--out", required=True, help="folder to write index.html into (created if missing, one level)")
     parser.add_argument("--select", default=None, help="application id to show the trail for (default: the first with a trail)")
     args = parser.parse_args(argv)
+    lacking = []
     try:
-        target = render(args.out, select=args.select)
+        target = render(args.out, select=args.select, lacking=lacking)
     except Refusal as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
     print(f"wrote {target}")
+    if lacking:  # the page is written and shows the refusal; the exit says the export is incomplete
+        print(f"refused: {lacking[0]}", file=sys.stderr)
+        return 2
     return 0

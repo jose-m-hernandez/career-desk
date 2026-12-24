@@ -14,7 +14,8 @@ from career_desk.contract import Refusal
 from career_desk.jobs_core import view_model
 from career_desk.loader import ENV_VAR
 
-RAIL = ROOT / "fixtures" / "export-jobs-rail"
+RAIL = support.UNRULED / "export-jobs-rail"  # read straight by the view, and dumped past the intake checks
+SHIPPED = ROOT / "fixtures" / "export-jobs-rail"
 PLANT = "PLANTED-VALUE-9f3a"
 
 
@@ -73,7 +74,7 @@ class TestRail(unittest.TestCase):
 
     def test_ghosted_is_its_own_exit_with_its_own_note(self):
         g = rail(doc())["applied"]["exits"][1]
-        self.assertEqual((g["key"], g["label"], g["kind"]), ("ghosted", "Ghosted", "closed"))
+        self.assertEqual((g["key"], g["label"], g["kind"]), ("ghosted", "No reply", "closed"))
         self.assertIn("not a rejection", g["note"])
 
     def test_column_follows_the_stage_map_not_the_stage_name(self):
@@ -161,7 +162,7 @@ class TestJobsFunnel(unittest.TestCase):
         # and the run date is not an input: the dump of the same folder, run twice, prints the same bytes
         env = {k: v for k, v in os.environ.items() if k != ENV_VAR}
         env.update(PYTHONPATH=str(ROOT / "src"), **{ENV_VAR: str(RAIL)})
-        runs = [subprocess.run([sys.executable, "-B", "-m", "career_desk", "dump"], capture_output=True, text=True, env=env, cwd=str(ROOT)) for _ in range(2)]
+        runs = [subprocess.run([*support.DESK_UNRULED, "dump"], capture_output=True, text=True, env=env, cwd=str(ROOT)) for _ in range(2)]
         self.assertEqual([r.returncode for r in runs], [0, 0])
         self.assertEqual(runs[0].stdout, runs[1].stdout)
         self.assertEqual(json.loads(runs[0].stdout), view_model(doc()))
@@ -216,10 +217,11 @@ class TestJobsFunnel(unittest.TestCase):
 class TestFixture(unittest.TestCase):
     def test_fixture_folder_passes_the_name_scan(self):
         self.assertEqual(support.name_scan(RAIL), [])
+        self.assertEqual(support.name_scan(SHIPPED), [])
 
     def test_fixture_folder_is_a_valid_export(self):
         from career_desk.loader import read_export
-        os.environ[ENV_VAR] = str(RAIL)
+        os.environ[ENV_VAR] = str(SHIPPED)
         self.addCleanup(os.environ.pop, ENV_VAR, None)
         _, entries = read_export()
         self.assertEqual([e.state for e in entries], ["ok", "ok"])

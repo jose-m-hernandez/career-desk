@@ -2,65 +2,69 @@
   "schema_version": 1,
   "roles_funnel": [
     {
-      "stage": "Seen",
-      "key": "Example key",
-      "count": 1
+      "stage": "",
+      "key": "applied",
+      "count": 2
     },
     {
-      "stage": "Triaged",
-      "key": "Example key",
+      "stage": "",
+      "key": "technical",
       "count": 1
     }
   ],
   "roles_funnel_note": "Example roles_funnel_note",
   "summary": {
     "pursue_now": 1,
-    "exception_needed": 1,
-    "live_applications": 1,
-    "eligible_live": 1,
-    "summary_note": "Example summary_note"
+    "exception_needed": 0,
+    "live_applications": 2,
+    "eligible_live": 2
   },
   "offer_target": {
     "target": 1,
-    "unit": "Example accepted offer",
-    "offered": 1,
-    "accepted": 1,
+    "offered": 0,
+    "accepted": 0,
+    "unit": "",
     "hard_date": "2099-01-15",
     "hard_date_rule": "Example hard_date_rule",
-    "hard_date_status": "Example hard_date_status",
+    "hard_date_status": "",
     "working_target_date": "2099-01-15",
     "working_target_rule": "Example working_target_rule",
-    "working_target_source": "Example working_target_source",
-    "working_target_status": "Example working_target_status",
+    "working_target_status": "",
     "as_of": "2099-01-15",
     "source": "Example source"
   },
   "work_search": {
     "action": "Example action",
     "due": "Example due",
-    "due_owner": "Example due_owner",
     "due_note": "Example due_note",
+    "note": "Example note",
+    "as_of": "2099-01-15",
     "weeks": [
       {
         "week_start": "2099-01-15",
-        "week_end": "2099-01-15",
-        "week_log_rows": 0
+        "week_end": "2099-01-15"
       },
       {
         "week_start": "2099-01-15",
-        "week_end": "2099-01-15",
-        "week_log_rows": 0
+        "week_end": "2099-01-15"
       }
-    ],
-    "as_of": "2099-01-15",
-    "note": "Example note"
+    ]
   },
   "pinned_interviews": [],
   "pinned_interviews_note": "Example pinned_interviews_note",
-  "next_actor_note": "Example next_actor_note",
-  "unsent_applications": [],
+  "next_actor_note": "",
+  "unsent_applications": [
+    {
+      "role_id": "R2915",
+      "employer_canonical": "Initech Sprockets",
+      "title_canonical": "Sprocket Planner",
+      "send_state": "",
+      "next_action": "Send the application",
+      "next_action_date": "2099-03-15"
+    }
+  ],
   "unsent_applications_note": "Example unsent_applications_note",
-  "source": "Example source",
+  "source": "",
   "since": "2099-01-15",
   "stage_buckets": {
     "applied": "live",
@@ -78,420 +82,91 @@
   },
   "applications": [
     {
-      "application_id": "app-1",
-      "role_id": "R-NEWEST",
-      "sent_at": "2099-01-05",
-      "first_stage": "resume_to_recruiter",
-      "channel": "Example channel",
-      "channel_kind": "recruiter",
-      "channel_group": "recruiter",
-      "recruiter": "Example recruiter",
+      "application_id": "A4071",
+      "role_id": "R4071",
+      "sent_at": "2099-02-22",
+      "channel_group": "direct",
       "counts_as_application": true,
       "latest_stage": "applied",
-      "latest_stage_at": "2099-01-10",
+      "latest_stage_at": "2099-03-01",
       "bucket": "live",
-      "resume_version_id": "Example resume_version_id",
-      "evidence_tier": "attested",
       "reached_stage": "applied",
       "closed_as": "",
-      "employer_canonical": "Example Co R-NEWEST",
-      "title_canonical": "Example Title R-NEWEST",
-      "pipeline_state": "applied",
-      "priority": "P0",
-      "next_action": "Example next",
-      "next_action_date": "2099-04-01",
-      "last_changed": "2099-01-10",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1,
+      "employer_canonical": "Acme Widgets",
+      "title_canonical": "Widget Analyst",
+      "next_action": "Send a follow-up note",
+      "next_action_date": "2099-03-09",
+      "last_changed": "2099-03-01",
       "next_actor": "",
       "next_actor_source": ""
     },
     {
-      "application_id": "app-2",
-      "role_id": "R-NEWEST",
-      "sent_at": "2099-02-01",
-      "first_stage": "resume_to_recruiter",
-      "channel": "Example channel",
-      "channel_kind": "recruiter",
+      "application_id": "A0382",
+      "role_id": "R0382",
+      "sent_at": "2099-02-22",
       "channel_group": "recruiter",
-      "recruiter": "Example recruiter",
       "counts_as_application": true,
       "latest_stage": "technical",
-      "latest_stage_at": "2099-02-20",
+      "latest_stage_at": "2099-03-05",
       "bucket": "live",
-      "resume_version_id": "Example resume_version_id",
-      "evidence_tier": "attested",
-      "reached_stage": "applied",
+      "reached_stage": "technical",
       "closed_as": "",
-      "employer_canonical": "Example Co R-NEWEST",
-      "title_canonical": "Example Title R-NEWEST",
-      "pipeline_state": "applied",
-      "priority": "P0",
-      "next_action": "Example next",
-      "next_action_date": "2099-04-01",
-      "last_changed": "2099-02-20",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1,
-      "next_actor": "",
-      "next_actor_source": ""
-    },
-    {
-      "application_id": "app-3",
-      "role_id": "R-TIE",
-      "sent_at": "2099-01-20",
-      "first_stage": "resume_to_recruiter",
-      "channel": "Example channel",
-      "channel_kind": "recruiter",
-      "channel_group": "recruiter",
-      "recruiter": "Example recruiter",
-      "counts_as_application": true,
-      "latest_stage": "ghosted",
-      "latest_stage_at": "2099-02-01",
-      "bucket": "closed",
-      "resume_version_id": "Example resume_version_id",
-      "evidence_tier": "attested",
-      "reached_stage": "applied",
-      "closed_as": "ghosted",
-      "employer_canonical": "Example Co R-TIE",
-      "title_canonical": "Example Title R-TIE",
-      "pipeline_state": "closed_no_response",
-      "priority": "P0",
-      "next_action": "Example next",
-      "next_action_date": "2099-04-01",
-      "last_changed": "2099-02-01",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1,
-      "next_actor": "",
-      "next_actor_source": ""
-    },
-    {
-      "application_id": "app-4",
-      "role_id": "R-TIE",
-      "sent_at": "2099-01-25",
-      "first_stage": "resume_to_recruiter",
-      "channel": "Example channel",
-      "channel_kind": "recruiter",
-      "channel_group": "recruiter",
-      "recruiter": "Example recruiter",
-      "counts_as_application": true,
-      "latest_stage": "hm_screen",
-      "latest_stage_at": "2099-02-01",
-      "bucket": "live",
-      "resume_version_id": "Example resume_version_id",
-      "evidence_tier": "attested",
-      "reached_stage": "applied",
-      "closed_as": "",
-      "employer_canonical": "Example Co R-TIE",
-      "title_canonical": "Example Title R-TIE",
-      "pipeline_state": "applied",
-      "priority": "P0",
-      "next_action": "Example next",
-      "next_action_date": "2099-04-01",
-      "last_changed": "2099-02-01",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1,
-      "next_actor": "",
-      "next_actor_source": ""
-    },
-    {
-      "application_id": "app-5",
-      "role_id": "R-UNCOUNTED",
-      "sent_at": "2099-01-12",
-      "first_stage": "resume_to_recruiter",
-      "channel": "Example channel",
-      "channel_kind": "recruiter",
-      "channel_group": "recruiter",
-      "recruiter": "Example recruiter",
-      "counts_as_application": true,
-      "latest_stage": "applied",
-      "latest_stage_at": "2099-01-12",
-      "bucket": "live",
-      "resume_version_id": "Example resume_version_id",
-      "evidence_tier": "attested",
-      "reached_stage": "applied",
-      "closed_as": "",
-      "employer_canonical": "Example Co R-UNCOUNTED",
-      "title_canonical": "Example Title R-UNCOUNTED",
-      "pipeline_state": "applied",
-      "priority": "P0",
-      "next_action": "Example next",
-      "next_action_date": "2099-04-01",
-      "last_changed": "2099-01-12",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1,
+      "employer_canonical": "Globex Gadgets",
+      "title_canonical": "Gadget Lead",
+      "next_action": "Prepare for the technical interview",
+      "next_action_date": "2099-03-12",
+      "last_changed": "2099-03-05",
       "next_actor": "",
       "next_actor_source": ""
     }
   ],
   "roles_without_application": [
     {
-      "role_id": "R-PURSUE",
-      "employer_canonical": "Example Co R-PURSUE",
-      "title_canonical": "Example Title R-PURSUE",
       "pipeline_state": "pursue",
-      "priority": "P0",
-      "next_action": "Example next_action",
-      "next_action_date": "2099-01-15",
-      "last_changed": "2099-01-15",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1
-    },
-    {
-      "role_id": "R-EXCEPTION",
-      "employer_canonical": "Example Co R-EXCEPTION",
-      "title_canonical": "Example Title R-EXCEPTION",
-      "pipeline_state": "exception_needed",
-      "priority": "P0",
-      "next_action": "Example next_action",
-      "next_action_date": "2099-01-15",
-      "last_changed": "2099-01-15",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1
-    },
-    {
-      "role_id": "R-BENCH",
-      "employer_canonical": "Example Co R-BENCH",
-      "title_canonical": "Example Title R-BENCH",
-      "pipeline_state": "discovered",
-      "priority": "P0",
-      "next_action": "Example next_action",
-      "next_action_date": "2099-01-15",
-      "last_changed": "2099-01-15",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1
-    },
-    {
-      "role_id": "R-WATCH",
-      "employer_canonical": "Example Co R-WATCH",
-      "title_canonical": "Example Title R-WATCH",
-      "pipeline_state": "watchlist",
-      "priority": "P0",
-      "next_action": "Example next_action",
-      "next_action_date": "2099-01-15",
-      "last_changed": "2099-01-15",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1
-    },
-    {
-      "role_id": "R-GONE",
-      "employer_canonical": "Example Co R-GONE",
-      "title_canonical": "Example Title R-GONE",
-      "pipeline_state": "closed_posting_gone",
-      "priority": "P0",
-      "next_action": "Example next_action",
-      "next_action_date": "2099-01-15",
-      "last_changed": "2099-01-15",
-      "req_id_or_url": "Example req_id_or_url",
-      "first_sighted": "2099-01-15",
-      "last_sighted": "2099-01-15",
-      "sighting_count": 1
+      "last_changed": "2099-03-07"
     }
   ],
   "interviews": [
     {
-      "interview_id": "Example interview_id",
-      "date": "2099-12-31",
-      "company": "Example company",
-      "role_id": "Example role_id",
-      "application_id": "Example application_id",
-      "kind": "Example kind",
-      "people": "Example people",
-      "contact_ref": "Example contact_ref",
-      "evidence_tier": "attested"
-    },
-    {
-      "interview_id": "Example interview_id",
-      "date": "2099-01-15",
-      "company": "Example company",
-      "role_id": "Example role_id",
-      "application_id": "Example application_id",
-      "kind": "Example kind",
-      "people": "Example people",
-      "contact_ref": "2099-01-15",
-      "evidence_tier": "attested"
+      "date": "2099-03-12"
     }
   ],
   "conversations": [
     {
-      "conversation_id": "Example conversation_id",
-      "date": "2099-01-15",
-      "start_time_pt": "Example start_time_pt",
-      "duration_min": "Example duration_min",
-      "medium": "Example medium",
-      "platform": "Example platform",
-      "people": "Example people",
-      "company": "Example company",
-      "role_id": "Example role_id",
-      "application_id": "Example application_id",
-      "purpose": "Example purpose",
-      "interview_ref": "Example interview_ref",
-      "contact_ref": "2099-01-15",
-      "status": "Example status",
-      "evidence_tier": "attested"
+      "date": "2099-01-15"
     },
     {
-      "conversation_id": "Example conversation_id",
-      "date": "2099-01-15",
-      "start_time_pt": "Example start_time_pt",
-      "duration_min": "Example duration_min",
-      "medium": "Example medium",
-      "platform": "Example platform",
-      "people": "Example people",
-      "company": "Example company",
-      "role_id": "Example role_id",
-      "application_id": "Example application_id",
-      "purpose": "Example purpose",
-      "interview_ref": "Example interview_ref",
-      "contact_ref": "2099-01-15",
-      "status": "Example status",
-      "evidence_tier": "attested"
+      "date": "2099-01-15"
     }
   ],
   "generated_at": "2099-03-10T09:00:00Z",
   "funnel": {
     "discovered": {
-      "count": 1,
-      "since": "2099-01-15",
-      "note": "Example note"
+      "count": 3
     },
     "applied": {
-      "count": 5,
+      "count": 2,
       "direct": 1,
-      "via_recruiter": 1,
-      "other": 1,
-      "since": "2099-01-15",
-      "note": "Example note"
-    },
-    "engaged_recruiters": {
-      "count": 1,
-      "names": [
-        "Example names",
-        "Example names"
-      ],
-      "since": "2099-01-15"
-    },
-    "spoken_live": {
-      "count": 1,
-      "names": [
-        "Example names",
-        "Example names"
-      ],
-      "since": "2099-01-15",
-      "floor": true,
-      "deprecated": "Example deprecated"
-    },
-    "spoken_with": {
-      "count": 1,
-      "names": [
-        "Example names",
-        "Example names"
-      ],
-      "by_medium": {
-        "phone": 1,
-        "video": 1,
-        "in_person": 1
-      },
-      "calls_by_medium": {
-        "phone": 1,
-        "video": 1,
-        "in_person": 1
-      },
-      "since": "2099-01-15",
-      "floor": true,
-      "note": "Example note"
-    },
-    "met_in_person": {
-      "count": 1,
-      "names": [
-        "Example names",
-        "Example names"
-      ],
-      "since": "2099-01-15"
+      "via_recruiter": 1
     },
     "interviews": {
-      "count": 1,
-      "since": "2099-01-15",
-      "source": "Example source"
+      "count": 1
     },
     "offers": {
-      "count": 1,
-      "since": "2099-01-15"
-    },
-    "offered": {
-      "count": 1,
-      "since": "2099-01-15",
-      "note": "Example note"
-    },
-    "accepted": {
-      "count": 1,
-      "since": "2099-01-15",
-      "note": "Example note"
-    },
-    "reached": {
-      "counts": {
-        "applied": 1,
-        "recruiter_screen": 1,
-        "hm_screen": 1,
-        "technical": 1,
-        "onsite": 1,
-        "offer": 1,
-        "accepted": 1
-      },
-      "since": "2099-01-15",
-      "note": "Example note"
-    },
-    "sighted": {
-      "count": 1,
-      "distinct_roles": 1,
-      "since": "2099-01-15",
-      "source": "Example source",
-      "note": "Example note"
-    },
-    "calls_held": {
-      "count": 1,
-      "since": "2099-01-15",
-      "note": "Example note"
+      "count": 0
     },
     "rejections": {
-      "count": 1,
-      "since": "2099-01-15"
+      "count": 0
     },
-    "recruiters_silent": {
-      "count": 1,
-      "names": [
-        "Example names",
-        "Example names"
-      ],
-      "days_threshold": 1,
-      "as_of": "2099-01-15",
-      "note": "Example note"
+    "sighted": {
+      "count": 3
+    },
+    "offered": {
+      "count": 0
+    },
+    "accepted": {
+      "count": 0
     }
   },
-  "display": {
-    "roles": [],
-    "withheld": 1,
-    "excluded_fields": [
-      "Example excluded_fields",
-      "Example excluded_fields"
-    ],
-    "note": "Example note"
-  }
+  "display": {}
 }

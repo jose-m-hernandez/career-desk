@@ -16,8 +16,20 @@ names the rule. On the page it does not name the contents of any cell.
 
 ## What it guarantees
 
-- **Manifest only.** It reads only the files `manifest.json` names. A stray
-  file is ignored.
+- **Manifest only, and nothing else in the folder.** It reads only the files
+  `manifest.json` names. The export folder may hold `manifest.json` and those
+  files, and a listed name counts only when it is `applications-index.csv`,
+  `application-steps.json`, `deadline.json`, `export.json`, `vocab.json` or
+  `trail-<id>.csv` (the id a capital letter and four to six digits). A manifest
+  row cannot make any other name allowed. Each must be a regular file, not a
+  symlink. Anything else in the folder (another file, a subfolder, a symlink, a
+  dotfile, a listed name in another letter case) makes all three commands
+  (`python3 -m career_desk`, `render` and `dump`) exit 2 before any feed is
+  opened. The one exemption is a regular file named exactly `.DS_Store`. The
+  line gives a count, never a name. A folder whose names cannot be listed is
+  refused too. `render` then writes no page, and a page from an earlier run
+  stays in `--out`. When `manifest.json` is missing or cannot be read, that is
+  what is reported, and the folder is not counted.
 - **Stays inside the export.** It refuses a manifest path that is absolute,
   contains `..`, or leaves the export folder through a symlink.
 - **On the page, a refusal names a rule, not the contents of any cell.** The
@@ -26,13 +38,47 @@ names the rule. On the page it does not name the contents of any cell.
   name either.
 - **A manifest word is shown only in a fixed shape.** The page names a feed as
   the command line does. It shows a schema id only when that schema loaded, an
-  application id only when it is a capital letter and four to six digits, and a
+  application id only when it is a capital letter and four to six digits and, where
+  the index was read, the index has it ("not in the index" otherwise), and a
   file name only when it is `trail-<that id>.csv` for a trail, or
   `<schema id>.<format>` for any other feed whose schema loaded. Otherwise the
   cell reads `not shown`.
 - **A missing feed is never a zero.** The page says "No feed found" and shows
   no number for it. When the manifest names no steps feed at all, the
-  Application steps panel says "No applications feed delivered."
+  Application steps panel says "No application steps feed delivered."
+- **What is due comes first.** The page opens on a "Due" block: open rows with a
+  next action or a next date, overdue first, then today, then the next seven
+  days, then rows with no date; five rows, then "N more". A row closed in the
+  index that the export still gives a date or an action stays in Due and says
+  "closed in the index". The export does not say who acts next, and the page
+  says so.
+- **Open applications first.** They are listed by next date, then those with no
+  next step ("no next step" where the export's row for it is empty, "next step
+  not known" where the export has no row for it); closed ones fold under "Closed (N)". A stage is shown by a word;
+  a code the Desk has no word for shows as the code itself.
+- **Sources are at the foot.** The feed table folds under one "Sources" line. A
+  feed the manifest lists that is stale, refused, missing or dated in the future
+  is also named at the top. A section carries its own mark for the feeds it is
+  mainly drawn from, not for every feed it reads: the Applications table has
+  none for a trail, and the Jobs panels none for the applications index. A
+  stale, missing or future-dated trail of an application that is not selected
+  has no trail panel. A kind of feed the manifest does not list at all is named
+  at the top as missing and marks no section. One application's trail that is
+  not listed is not named there while another trail is: its row says
+  `no trail yet`. A feed that reads but that the page cannot build its figures
+  from is a refused feed, and the plain read command refuses it too, by name and
+  rule, and exits 2; a deadline feed refused that way marks Due and Applications
+  too. The page draws from six feeds (applications index, trail, jobs export,
+  vocab, application steps, deadline). Unless all six are there and fresh,
+  listed by the manifest or not, the line says how many are and names the rest
+  ("5 of 6 fresh, missing: jobs export").
+- **Rows that match no application are counted**, by feed and number, never id.
+- **Two counts that disagree are both kept.** Only like is compared with like:
+  the roles the rail's applications name against the roles funnel's applied
+  row, in one line naming both.
+- **Times are local.** They show in the zone of the machine that renders, with
+  the zone's short name. A pinned interview time that cannot be converted (one
+  given with no date, say) stays as given, marked PT.
 - **The Application steps panel draws no id from its feed and names no file.**
   An application the index does not list is shown by its place in the feed
   ("Application 3, not in the index"). `dump` likewise gives that place and no
@@ -48,12 +94,14 @@ names the rule. On the page it does not name the contents of any cell.
   script, no external load. Cells are escaped. URL text in the tables is plain
   text, not a link.
 - **Stale is stated.** A feed more than 14 days past its freshness stamp is
-  marked stale on the page and in the plain read command's output. A feed whose
+  marked stale on the page and in the plain read command's output; one dated more
+  than a day after the run says "date is in the future", never "fresh". A feed whose
   stamp cannot be read is refused: the page says so, and the plain read command
-  exits 2. `dump` exits 2 with the same line when the stamp is written but is
+  exits 2. `dump` exits 2 with the same line when the stamp is missing, empty or
   not a UTC ISO-8601 time and is that feed's only fault. When an export has more
   than one fault, the two commands can name different feeds: `dump` names such a
-  stamp first, while the plain read names the first bad feed in manifest order.
+  stamp first unless the export feed is refused, when it names that refusal,
+  while the plain read names the first bad feed in manifest order.
 - **Some amount-shaped text is withheld on the Jobs panels.** There, a free-text
   cell that matches the Desk's amount test is shown as a dash and counted. The
   test matches a currency sign, a number with digits on both sides of a decimal
@@ -64,8 +112,17 @@ names the rule. On the page it does not name the contents of any cell.
   and id-shaped values in id columns. A deadline source is different: only the
   first `<name>.md` name in it is kept, without `.md`, and tested; a value with
   no such name is a dash that is not counted. The count is printed; a counted
-  value and its field are not. The other panels and `dump` print feed text as
-  written, except inside `dump`'s `deadline_view`, which applies the same test.
+  value and its field are not. The Due block and the Next step column of
+  Applications apply the same test to the export's text and show a dash; those
+  dashes are not in the printed count. The other panels and `dump` print feed
+  text as written, except inside `dump`'s `deadline_view`, which applies the
+  same test.
+- **Text with a hidden character refuses the feed.** An export or deadline feed
+  is refused whole, by rule name, when one of its strings holds a control
+  character (a newline or tab included), a format character, a surrogate, a
+  private-use or unassigned code point, a line or paragraph separator, a listed
+  invisible character, or a full-width, half-width or mathematical look-alike
+  letter.
 
 ## Refusal, by example
 
@@ -88,6 +145,12 @@ is not on the list, and it is the third feed.
 
 The other feeds still show.
 
+One refusal differs. When an object inside the export feed lacks a required key
+(an application without `next_action`, say), `render` still writes the page
+with its "Refused." panel, then prints the refusal line, which ends
+` in export.json`, and exits 2. `dump` prints the same line and exits 2. A
+missing top-level key is an ordinary refusal: `render` exits 0.
+
 To reproduce it, make an empty scratch folder outside the repo and put its path
 in place of `<scratch>`. From the repo root, copy the shipped export and change
 the `application_id` of the `trail-A0382` entry in the copy's manifest to
@@ -104,7 +167,7 @@ Then read it, and render it:
 ## Run it
 
 You need Python 3 and nothing else (standard library only). The tests pass on
-Python 3.9.6 and 3.15.2; no other version has been tried. From the repo root:
+Python 3.9.6 and 3.11.15. From the repo root:
 
     python3 -m unittest discover -s tests -v
 
@@ -134,9 +197,7 @@ refused or lists no application:
     PYTHONPATH=src DESK_EXPORT_DIR=fixtures/export-steps python3 -m career_desk dump
 
 `dump` needs an export that holds the jobs feed (the shipped `fixtures/export`
-does not; `fixtures/export-jobs-core` does). `fixtures/export-jobs` is refused,
-because its `week_log_rows` holds lists where the schema wants an integer (the
-tests correct a copy before using it).
+does not; `fixtures/export-jobs-core` does).
 
 The "Jobs: stage funnel" panel draws the export's role funnel. From 1024px wide it
 shows a column for each stage with a count above 0, bands on a log scale, a mark
@@ -159,11 +220,12 @@ or is not a whole number of 0 or more is listed as pending, never shown as 0.
 | `export-jobs-deadline` | The Jobs panels, with one pinned interview, one unsent application and the deadline panel. |
 | `export-jobs-page` | As `export-jobs-deadline`, plus a script string that must be escaped and amount-shaped text withheld from the Jobs panels. |
 | `export-jobs-processes` | As `export-jobs-deadline`, plus amount-shaped text withheld from the Jobs panels; for the tests of the `processes` rows, which `dump` prints and the page does not draw. |
-| `export-jobs` | Refused on purpose (see above): no Jobs numbers, and its deadline is not shown. |
-| `export-steps` | The Application steps panel: three applications, one of them not in its index. Its Jobs panels are those of `export-jobs-core`. |
+| `export-jobs` | The Jobs panels from the jobs feed, with no live application (the funnel shows roles only), no pinned interview or unsent application, and the deadline panel from `deadline.json`. No Applications or Trail feed, and no steps feed. |
+| `export-steps` | The sample that agrees: index, export and steps feed name the same three invented companies, one not yet sent. |
+| `export-disagree` | As `export-steps`, but with no unsent application, and an applied roles count that disagrees. |
 
-The deadline panel fills from `export-jobs-deadline`, `export-jobs-page` and
-`export-jobs-processes`.
+The deadline panel fills from `export-jobs`, `export-jobs-deadline`,
+`export-jobs-page` and `export-jobs-processes`.
 
 ## Words
 
@@ -190,7 +252,8 @@ The deadline panel fills from `export-jobs-deadline`, `export-jobs-page` and
 
 ## Layout
 
-- `src/career_desk/loader.py` reads the manifest and the feeds it names.
+- `src/career_desk/loader.py` reads the manifest, refuses a folder that holds
+  anything unnamed, and reads the feeds the manifest names.
 - `src/career_desk/contract.py` checks a feed against its schema.
 - `src/career_desk/steps.py` checks everything below the top level of the steps
   feed and builds its view; `steps_page.py` draws the Application steps panel.

@@ -8,13 +8,20 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import unittest
 from pathlib import Path
+from unittest import mock
+
+# The page shows times in the machine's zone. The tests pin UTC, for this process and the ones it starts.
+os.environ["TZ"] = "UTC"
+time.tzset()
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from career_desk import intake  # noqa: E402
 from career_desk.loader import ENV_VAR  # noqa: E402
 
 FIXTURE_EXPORT = ROOT / "fixtures" / "export"
@@ -58,23 +65,45 @@ def sha256(path):
 PLANT = "ZZPLANTED"
 
 
-def run_desk(export, *args):
+def run_desk(export, *args, command=None):
     env = dict(os.environ, PYTHONPATH=str(ROOT / "src"), PYTHONIOENCODING="utf-8", **{ENV_VAR: str(export)})
-    return subprocess.run([sys.executable, "-B", "-m", "career_desk", *args], env=env,
+    return subprocess.run([*(command or [sys.executable, "-B", "-m", "career_desk"]), *args], env=env,
                           capture_output=True, text=True, encoding="utf-8")
 
 
-def three_commands(case, export, out, *render_args):
+def three_commands(case, export, out, *render_args, command=None):
     """Read, render and dump on export: no traceback, PLANT in no output. Returns (runs, page)."""
     page_file = Path(out) / "index.html"
     page_file.unlink(missing_ok=True)
-    runs = [run_desk(export), run_desk(export, "render", "--out", str(out), *render_args), run_desk(export, "dump")]
+    runs = [run_desk(export, *args, command=command)
+            for args in ((), ("render", "--out", str(out), *render_args), ("dump",))]
     for run in runs:
         case.assertNotIn("Traceback", run.stdout + run.stderr)
         case.assertNotIn(PLANT, run.stdout + run.stderr)
     page = page_file.read_text(encoding="utf-8")
     case.assertNotIn(PLANT, page)
     return runs, page
+
+
+def unlisted_line(count):
+    return f"refused: the export folder holds {count} unlisted item(s); remove them or ask for a fresh export\n"
+
+
+def all_refuse(case, export, out, line):
+    """Read, render and dump each exit 2 with this one line, PLANT in none, and render writes no page."""
+    page_file = Path(out) / "index.html"
+    page_file.unlink(missing_ok=True)
+    for args in ((), ("render", "--out", str(out)), ("dump",)):
+        with case.subTest(args=args[:1]):
+            run = run_desk(export, *args)
+            case.assertEqual((run.returncode, run.stdout, run.stderr), (2, "", line))
+            case.assertNotIn(PLANT, run.stdout + run.stderr)
+            case.assertFalse(page_file.exists())
+
+
+def move_out(export, name):
+    """Take a file out of the export: left there with no manifest row, it refuses the whole run."""
+    (Path(export) / name).rename(Path(export).parent / f"moved-out-{name}")
 
 
 def panel(page, title):
@@ -95,6 +124,29 @@ def use_fixture(export, name):
     """Replace the temp export with a copy of another shipped one."""
     shutil.rmtree(export)
     shutil.copytree(ROOT / "fixtures" / name, export)
+
+
+# Rich and hostile inputs from before the ruled intake rows (extra keys, markup, amounts, ids in words).
+# The loader refuses them now (tests/test_intake.py). The view and render code still has to treat such
+# text safely, so those tests feed it past the two intake checks. Test use only: the Desk has no switch.
+UNRULED = ROOT / "tests" / "data" / "unruled"
+_UNRULED_BOOT = (
+    "import runpy, sys; from career_desk import intake; "
+    "intake.check_binding = lambda file, schema_id, schema, label: schema.get('format') == 'json'; "
+    "intake.check_feed = lambda *args: None; "
+    "sys.argv = ['career_desk'] + sys.argv[1:]; runpy.run_module('career_desk', run_name='__main__')"
+)
+# In place of [sys.executable, "-B", "-m", "career_desk"].
+DESK_UNRULED = [sys.executable, "-B", "-c", _UNRULED_BOOT]
+
+
+def unruled(case):
+    """The same, in this process, for the rest of one test."""
+    for name, stub in (("check_binding", lambda file, schema_id, schema, label: schema.get("format") == "json"),
+                       ("check_feed", lambda *args: None)):
+        patcher = mock.patch.object(intake, name, stub)
+        patcher.start()
+        case.addCleanup(patcher.stop)
 
 
 class ExportCase(unittest.TestCase):

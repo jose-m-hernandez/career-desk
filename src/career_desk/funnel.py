@@ -8,6 +8,7 @@ percents, positions and the live, left-here and left-out tallies are derived.
 import math
 from decimal import Decimal
 
+from .contract import Withheld
 from .jobs_core import CHANNEL_GROUPS, CLOSED_AS, STAGE_COLUMN, _is_int
 
 PLOT_H = 300
@@ -76,11 +77,20 @@ def place_marks(rows, left, right, max_days, col_px):
 
 def _column_of(stage, index):
     """The column for a live or exit stage, or None. index maps a column's key to its position."""
-    if not isinstance(stage, str) or not stage:
-        return None  # a row with no stage must not match a column with no key
+    if not isinstance(stage, str) or not stage or isinstance(stage, Withheld):
+        return None  # a row with no stage must not match a column with no key; a withheld one reads as a dash
     if stage in index:
         return index[stage]
     return index.get(STAGE_COLUMN.get(stage))
+
+
+def stage_label(row):
+    """What a roles-funnel row is called on the page: its stage, or its key where the stage is empty or missing.
+    A withheld stage is not empty, so it stays as it is and reads as a dash."""
+    stage = row.get("stage")
+    if stage is None or (type(stage) is str and stage == ""):
+        return row.get("key")
+    return stage
 
 
 def build_chart(f):
@@ -90,13 +100,15 @@ def build_chart(f):
     for row in rows:
         count = row.get("count")
         if not _is_int(count) or count < 0:
-            pending.append(row.get("stage"))  # never drawn as 0: the export did not give a count
+            pending.append(stage_label(row))  # never drawn as 0: the export did not give a count
         elif count > 0:
-            columns.append({"label": row.get("stage"), "key": row.get("key"), "count": count})
+            columns.append({"label": stage_label(row), "key": row.get("key"), "count": count})
 
     index = {}
     for i, column in enumerate(columns):
-        if isinstance(column["key"], str) and column["key"]:
+        # Withheld words all read as one dash, so none may match. The rows of a column whose key was
+        # withheld fall to the "not plotted" and "left out" sentences, which count them.
+        if isinstance(column["key"], str) and column["key"] and not isinstance(column["key"], Withheld):
             index.setdefault(column["key"], i)
 
     live = [[] for _ in columns]

@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "note": "Example note",
+  "hard_date": "2099-01-15",
+  "hard_date_meaning": "Example hard_date_meaning",
+  "hard_date_source": "Example hard_date_source",
+  "working_target": "2099-01-15",
+  "working_target_kind": "Example working_target_kind",
+  "working_target_meaning": "Example working_target_meaning",
+  "working_target_source": "Example working_target_source",
+  "offers_source": "Example offers_source",
+  "owner": "Example owner",
+  "updated": "2099-01-15"
+}

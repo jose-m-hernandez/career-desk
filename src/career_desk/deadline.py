@@ -9,11 +9,15 @@ the view model).
 Amount-shaped text comes out null and is counted in `redacted`. The count is the
 only trace: neither the value nor its field is named. A refusal names a rule,
 never a value.
+
+A string holding a hidden character comes out as contract.Withheld; `redacted`
+does not count it.
 """
 
 import re
 import unicodedata
 
+from .contract import Withheld, withhold
 from .jobs_core import _is_int, _need, _need_date, _record_time
 
 # The amount test: a currency sign, a decimal, a thousands comma, a run of 3+ digits,
@@ -48,9 +52,14 @@ class Redactions:
         return v
 
     def record_name(self, v):
-        """A source's record NAME, never a path or prose: the first '<name>.md' token without its extension."""
+        """A source's record NAME, never a path or prose: the first '<name>.md' token without its extension.
+
+        withhold() judges the whole string first: the cut would drop a hidden character standing outside the name."""
         if not isinstance(v, str):
             return None
+        held = withhold(v)
+        if isinstance(held, Withheld):
+            return held  # the view's own withhold() passes its dash through, still counted
         m = _MD_NAME.search(v)
         return self.text(m.group(1)) if m else None
 
@@ -144,4 +153,4 @@ def build_deadline(deadline, doc):
         "processes": build_processes(doc, g),
     }
     view["redacted"] = g.count
-    return view
+    return withhold(view)  # last: the amount test and the dates above read the raw words
