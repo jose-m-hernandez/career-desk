@@ -1,19 +1,21 @@
 """The desk's own reading of the feeds: what is due, which sources need a look,
-which rows match no application, and which counts disagree. Same page rules as
-page.py: every cell escaped, no script, no link.
+which rows match no application, and which counts disagree or do not add up.
+Same page rules as page.py: every cell escaped, no script, no link.
 
 Nothing here adds a fact. Where the export does not carry one, the page says so.
+A version 2 model is known by its counts block, a version 2 export by its entries.
 """
 
 import datetime
 
 from . import page as P
-from .contract import Refusal
+from .contract import _OPAQUE_ID, Refusal, index_ids, index_row
 from .deadline import build_deadline
 from .jobs_core import view_model
 from .jobs_page import _Cells
 from .loader import EXPORT_SCHEMA, INDEX_SCHEMA, TRAIL_SCHEMA, VOCAB_SCHEMA
 from .steps import STEPS_SCHEMA
+from .words import ACTOR_WORDS, stage_word
 
 DUE_DAYS = 7
 DUE_ROWS = 5
@@ -103,20 +105,127 @@ def mark(panel_html, entries, schemas, now):
     return panel_html.replace("</h3>", f'</h3>\n<p class="warnmark">Source problem. {P.e("; ".join(found))}.</p>', 1)
 
 
+# The view model's id keys, and which of index_ids' two maps each is looked up in: 0 application
+# ids, 1 role ids. "id" is a bucket entry's, and a bucket entry is a role.
+# TODO(id-keys): a new model key that holds an id belongs here, or dump prints it unmatched.
+_ID_KEYS = {"application_id": 0, "role_id": 1, "roleId": 1, "id": 1}
+
+
+def hide_unmatched(model, entries):
+    """A version 2 view model with each id the index lacks, under its own kind, replaced by words.
+
+    With no index read nothing can be matched, so every id is replaced. Returns a new model.
+    """
+    rows = _index_rows(entries)
+    known = index_ids(rows)
+    words = "not checked" if rows is None else "not in the index"
+
+    def walk(value, key=None):
+        if isinstance(value, dict):
+            return {k: walk(v, k) for k, v in value.items()}
+        if isinstance(value, list):
+            return [walk(v) for v in value]
+        # id-shaped only: an empty string and the deadline view's "[redacted]" are not ids
+        if key in _ID_KEYS and isinstance(value, str) and _OPAQUE_ID.fullmatch(value) and value not in known[_ID_KEYS[key]]:
+            return words
+        return value
+
+    return walk(model)
+
+
+# The version 2 export lists whose every row names an application.
+_REFERRING = ("applications", "unsent_applications", "interviews", "pinned_interviews")
+
+
+def _version_2(entries):
+    return any(e.version == 2 for e in entries)
+
+
 def unmatched(entries, model):
-    """(feed, count) for rows whose application id no index row has. Never the id."""
+    """(feed, count) for rows that no index row matches. Never the id."""
     rows = _index_rows(entries)
     if rows is None:
         return []
-    ids = {row["id"] for row in rows}
+    apps, roles = index_ids(rows)
+    ids = set(apps)
+    second = _version_2(entries)
     found = []
     steps = _only(entries, STEPS_SCHEMA)
     if steps is not None and steps.state == "ok":
-        found.append((STEPS_SCHEMA, sum(a["id"] not in ids for a in steps.rows[0]["applications"])))
+        listed = steps.rows[0]["applications"]
+        missed = (sum(index_row(a, apps, roles) is None for a in listed) if second
+                  else sum(a["id"] not in ids for a in listed))
+        found.append((STEPS_SCHEMA, missed))
     found.append((TRAIL_SCHEMA, sum(e.orphan_rows for e in entries)))
     if model is not None:
-        found.append((EXPORT_SCHEMA, sum(a.get("application_id") not in ids for a in model["applications"])))
+        if second:
+            doc = _only(entries, EXPORT_SCHEMA).rows[0]
+            missed = sum(index_row(a, apps, roles) is None for key in _REFERRING for a in doc[key])
+        else:
+            missed = sum(a.get("application_id") not in ids for a in model["applications"])
+        found.append((EXPORT_SCHEMA, missed))
     return [(feed, n) for feed, n in found if n]
+
+
+def _unmatched_line(feed, n):
+    return f"{feed}: {n} {'row matches' if n == 1 else 'rows match'} no application"
+
+
+def _empty_trail_lines(entries):
+    """The line for unmatched trails that were read and hold no row, which a count of rows cannot show.
+
+    Only a version 2 entry can be both unmatched and read.
+    """
+    n = sum(e.orphan and e.state == "ok" and not e.orphan_rows for e in entries)
+    return [f"{TRAIL_SCHEMA}: {n} empty {'file matches' if n == 1 else 'files match'} no application"] if n else []
+
+
+def count_faults(model):
+    """The sums of a version 2 counts block that do not hold, each in words with its figures.
+
+    Compared and said, never corrected: no figure is derived and neither side is picked. Empty
+    for a version 1 model, which has no block.
+    """
+    if model is None or "counts" not in model:
+        return []
+    counts, funnel, offer = model["counts"], model["funnel"], model["offer_target"]
+    applied, reached = counts["applied"], counts["reached"]
+    total, offered = applied["total"], counts["offered"]
+    equal = [
+        ("direct + via recruiter + other", applied["direct"] + applied["via_recruiter"] + applied["other"],
+         "applied total", total),
+        ("reached applied", reached["applied"], "applied total", total),
+        ("applied total", total, "funnel applied", funnel["applied"]["count"]),
+        ("applied direct", applied["direct"], "funnel applied direct", funnel["applied"]["direct"]),
+        ("applied via recruiter", applied["via_recruiter"], "funnel applied via recruiter",
+         funnel["applied"]["via_recruiter"]),
+        ("interviews", counts["interviews"], "funnel interviews", funnel["interviews"]["count"]),
+        ("offered", offered, "funnel offered", funnel["offered"]["count"]),
+        ("offered", offered, "offer target offered", offer["offered"]),
+        ("accepted", counts["accepted"], "funnel accepted", funnel["accepted"]["count"]),
+        ("accepted", counts["accepted"], "offer target accepted", offer["accepted"]),
+        ("live", counts["live"], "summary live applications", model["jobs_funnel"]["live_applications"]),
+        ("not sent", counts["not_sent"], "unsent application rows", len(model["unsent_applications"])),
+    ]
+    at_most = [(f"reached {stage_word(stage).lower()}", reached[stage], "applied total", total)  # a word, never a code
+               for stage in ("resume_to_recruiter", "recruiter_screen", "hm_screen", "technical", "onsite")]
+    at_most += [("offered", offered, "applied total", total), ("accepted", counts["accepted"], "offered", offered),
+                ("live", counts["live"], "applied total", total)]
+    wrong = [f"{name} is {value}, {other_name} is {other}" for name, value, other_name, other in equal if value != other]
+    wrong += [f"{name} is {value}, above {cap_name} ({cap})" for name, value, cap_name, cap in at_most if value > cap]
+    return wrong
+
+
+def fault_lines(entries, model):
+    """What the plain read and dump say is wrong in a version 2 export; nothing for version 1."""
+    if not _version_2(entries):
+        return []
+    lines = [_unmatched_line(feed, n) for feed, n in unmatched(entries, model)]
+    lines += _empty_trail_lines(entries)
+    wrong = count_faults(model)
+    if wrong:
+        lines.append(f"counts do not add up: {'; '.join(wrong)}")
+    return lines
 
 
 def _section_status(entries, schema, now):
@@ -151,8 +260,8 @@ def _freshness_line(entries, now):
 def sources(entries, model, now, feeds_panel):
     """The foot of the page: one line, the feed table folded under it."""
     parts = [_freshness_line(entries, now)]
-    parts.extend(f"{feed}: {n} {'row matches' if n == 1 else 'rows match'} no application"
-                 for feed, n in unmatched(entries, model))
+    parts.extend(_unmatched_line(feed, n) for feed, n in unmatched(entries, model))
+    parts.extend(_empty_trail_lines(entries))
     unread = sum(e.orphan_unread for e in entries)
     if unread:
         parts.append(f"{TRAIL_SCHEMA}: {unread} unread {'file matches' if unread == 1 else 'files match'} no application")
@@ -163,20 +272,23 @@ def sources(entries, model, now, feeds_panel):
 # ---- counts that disagree ----
 
 def faults(model):
-    """A named line when two counts of the same thing differ. Neither is picked.
+    """A named line when two counts of the same thing differ, and one when a counts block does not add up.
 
     Like is compared with like only, roles with roles: the roles the rail's applications
-    name against the roles funnel's applied row. The unsent list counts roles and the
-    steps feed applications with no role id, so those two are not compared.
+    name against the roles funnel's applied row. The unsent list counts roles and a
+    version 1 steps feed applications with no role id, so those two are not compared.
     """
     if model is None:
         return ""
+    lines = []
     rail = next((col.get("parts", {}).get("applied_roles") for col in model["rail"] if col["key"] == "pursuing"), None)
     funnel = next((r.get("count") for r in model["jobs_funnel"]["roles_funnel"] if r.get("key") == "applied"), None)
-    if rail is None or funnel is None or rail == funnel:
-        return ""
-    line = f"Counts disagree (applied roles): the rail says {rail}, the funnel says {funnel}."
-    return f'<p class="warn">{P.e(line)}</p>'
+    if not (rail is None or funnel is None or rail == funnel):
+        lines.append(f"Counts disagree (applied roles): the rail says {rail}, the funnel says {funnel}.")
+    wrong = count_faults(model)
+    if wrong:
+        lines.append(f"Counts do not add up: {'; '.join(wrong)}.")
+    return "\n".join(f'<p class="warn">{P.e(line)}</p>' for line in lines)
 
 
 # ---- due ----
@@ -200,16 +312,46 @@ def _link(row):
     return f' <span class="linkish">{P.e(row["link"])}</span>' if row and row["link"] else ""
 
 
-def due_rows(entries, model):
-    """(date or None, company, action, index row or None) for every open row with an action or a date."""
-    by_id = {row["id"]: row for row in _index_rows(entries) or []}
+def _who(app):
+    """Who acts next and when that was written, on a version 2 row. The words come from a closed list."""
+    actor = app.get("next_actor")
+    written = app.get("next_action_written")
+    line = f" · who acts: {P.e(ACTOR_WORDS.get(actor, actor))}"
+    return f"{line} · written {P.e(written)}" if written else line
+
+
+def export_rows(rows, model):
+    """(index row id, export row) for every export row that an index row matches.
+
+    Each id matches its own kind only: an application_id equal to some row's role_id matches
+    nothing. A version 2 unsent row matches the index row of its role that is not yet sent.
+    """
+    apps, roles = index_ids(rows)
+    if "counts" not in model:  # version 1: an application id is the only id
+        return [(a.get("application_id"), a) for a in model["applications"] if a.get("application_id") in apps]
     out = []
-    listed = [(a, by_id.get(a.get("application_id"))) for a in model["applications"] if not _is_closed(a)]
-    listed += [(a, None) for a in model["unsent_applications"]]  # a role id only: no join to the index
+    for app in model["applications"]:
+        row = index_row(app, apps, roles)
+        if row is not None:
+            out.append((row["id"], app))
+    for app in model["unsent_applications"]:
+        out.extend((row["id"], app) for row in roles.get(app.get("role_id"), []) if not row["application_id"])
+    return out
+
+
+def due_rows(entries, model):
+    """(date or None, company, action, index row or None, export row) for every open row with an action or a date."""
+    by_id, roles = index_ids(_index_rows(entries))  # roles is empty in version 1
+    out = []
+    second = "counts" in model
+    listed = [(a, index_row(a, by_id, roles) if second else by_id.get(a.get("application_id")))
+              for a in model["applications"] if not _is_closed(a)]
+    # An unsent row has a role id only: a version 1 index has none to join it to.
+    listed += [(a, roles.get(a.get("role_id"), [None])[0]) for a in model["unsent_applications"]]
     for app, row in listed:
         date, action = app.get("next_action_date"), app.get("next_action")
         if date or action:
-            out.append((_day(date), app.get("employer_canonical"), action, row))
+            out.append((_day(date), app.get("employer_canonical"), action, row, app))
     out.sort(key=lambda x: (x[0] is None, x[0] or datetime.date.max))  # stable: file order within a day
     return out
 
@@ -224,8 +366,9 @@ def due_panel(entries, model, now):
     rows = due_rows(entries, model)
     shown = [r for r in rows if r[0] is None or r[0] <= last]
     cells = _Cells()
+    second = "counts" in model
     items = []
-    for date, company, action, row in shown[:DUE_ROWS]:
+    for date, company, action, row, app in shown[:DUE_ROWS]:
         if date is None:
             word, cls = "no date", "dim"
         elif date < today:
@@ -235,7 +378,8 @@ def due_panel(entries, model, now):
         else:
             word, cls = date.isoformat(), ""
         closed = " · closed in the index" if _closed_in_index(row) else ""
-        items.append(f'<li><span class="{cls}">{word}</span> · {cells.name(company)} · {cells.text(action)}{closed}{_link(row)}</li>')
+        who = _who(app) if second else ""
+        items.append(f'<li><span class="{cls}">{word}</span> · {cells.name(company)} · {cells.text(action)}{who}{closed}{_link(row)}</li>')
     body = []
     if not any(r[0] is not None for r in shown):
         later = next((r for r in rows if r[0] is not None), None)
@@ -248,7 +392,8 @@ def due_panel(entries, model, now):
         body.append('<ul class="steps">\n' + "\n".join(items) + "\n</ul>")
     if len(shown) > DUE_ROWS:
         body.append(f"<p>{len(shown) - DUE_ROWS} more</p>")
-    body.append('<p class="quiet">Who acts next is not in this export.</p>')
+    if not second:
+        body.append('<p class="quiet">Who acts next is not in this export.</p>')
     return P._panel(title, "Source: the export feed's applications and unsent applications.", "\n".join(body))
 
 
@@ -264,13 +409,13 @@ def next_steps(rows, model):
     out = {}
     if model is None:
         return out
-    ids = {row["id"] for row in rows}
     cells = _Cells()
-    for app in model["applications"]:
-        ident = app.get("application_id")
+    second = "counts" in model
+    for ident, app in export_rows(rows, model):
         date, action = app.get("next_action_date"), app.get("next_action")
-        if ident in ids and (date or action):
+        if date or action:
             day = _day(date)
             word = day.isoformat() if day else "no date"
-            out[ident] = ((day is None, day or datetime.date.max), f"{word} · {cells.text(action)}")
+            who = _who(app) if second else ""
+            out[ident] = ((day is None, day or datetime.date.max), f"{word} · {cells.text(action)}{who}")
     return out

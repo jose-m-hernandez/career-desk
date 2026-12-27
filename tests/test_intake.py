@@ -357,10 +357,13 @@ class TestParse(IntakeCase):
             entry = self.entry(schema)
             self.assertEqual((entry.state, entry.rows), ("refused", None))
             self.assertIn(entry.rule, rules)
-            self.assertTrue(entry.reason.startswith(f"{schema}: ") and entry.reason.endswith(f": {entry.rule}"))
+            # An export object without the export's keys is incomplete: its line names the file, and render exits 2.
+            lacks = schema == "export" and entry.rule == "missing key"
+            end = f": {entry.rule}" + (" in export.json" if lacks else "")
+            self.assertTrue(entry.reason.startswith(f"{schema}: ") and entry.reason.endswith(end))
             self.assertNotIn(PLANT, entry.reason)
             runs, _ = support.three_commands(self, self.export, self.tmp / "out")  # no traceback, PLANT nowhere
-            self.assertEqual([run.returncode for run in runs], [2, 0, 2])
+            self.assertEqual([run.returncode for run in runs], [2, 2 if lacks else 0, 2])
             self.write(schema, CONTROL[schema])
 
     def test_nesting_too_deep_to_parse(self):
@@ -442,9 +445,53 @@ class TestTypes(IntakeCase):
             self.plant("application-steps", ("applications", 0, "versions", "resume", "day"), bad, "date")
 
     def test_a_deadline_date_is_required(self):
-        for name in ("hard_date", "working_target", "updated"):
+        for name in ("hard_date", "updated"):
             for bad in ("",) + self.BAD_DAYS:
                 self.plant("deadline", (name,), bad, "date")
+
+    def test_a_working_target_is_a_date_or_null_never_empty(self):
+        for bad in ("",) + tuple(day for day in self.BAD_DAYS if day is not None):
+            self.plant("deadline", ("working_target",), bad, "date")
+
+    def deadline_changes(self, changes, rule, path):
+        """Several changes to the deadline control at once: refused by intake at path, then by the loader."""
+        doc = copy.deepcopy(CONTROL["deadline"])
+        doc.update(changes)
+        with self.subTest(changes=ascii(changes)):
+            self.direct("deadline", doc, rule, path)
+            self.write("deadline", doc)
+            entry = self.entry("deadline")
+            self.assertEqual((entry.state, entry.rows), ("refused", None))
+            self.write("deadline", CONTROL["deadline"])
+
+    def test_a_null_working_target_loads_with_both_texts_empty_or_null(self):
+        for texts in ({"working_target_kind": "", "working_target_meaning": ""},
+                      {"working_target_kind": None, "working_target_meaning": None},
+                      {"working_target_kind": "", "working_target_meaning": None},
+                      {"working_target_kind": None, "working_target_meaning": ""}):
+            with self.subTest(texts=ascii(texts)):
+                doc = copy.deepcopy(CONTROL["deadline"])
+                doc.update(working_target=None, **texts)
+                intake.check_feed("deadline", doc, "deadline")
+                self.write("deadline", doc)
+                entry = self.entry("deadline")
+                self.assertEqual((entry.state, entry.reason), ("ok", None))
+                self.write("deadline", CONTROL["deadline"])
+
+    def test_a_null_working_target_refuses_a_written_text(self):
+        for name in ("working_target_kind", "working_target_meaning"):
+            self.deadline_changes({"working_target": None, name: "Example"}, "written empty", (name,))
+
+    def test_a_null_working_target_refuses_a_bad_phrase_as_a_phrase(self):
+        self.deadline_changes({"working_target": None, "working_target_kind": "a/b"}, "phrase", ("working_target_kind",))
+
+    def test_a_dated_working_target_refuses_a_null_text(self):
+        for name in ("working_target_kind", "working_target_meaning"):
+            self.deadline_changes({name: None}, "phrase", (name,))
+
+    def test_a_null_hard_date_and_updated_are_still_refused(self):
+        for name in ("hard_date", "updated"):
+            self.plant("deadline", (name,), None, "date")
 
     def test_never_empty_when_live(self):
         for name in ("latest_stage_at", "last_changed"):

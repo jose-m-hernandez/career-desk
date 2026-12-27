@@ -24,15 +24,15 @@
     },
     {
       "name": "working_target",
-      "type": "date"
+      "type": "date_or_null"
     },
     {
       "name": "working_target_kind",
-      "type": "str"
+      "type": "str_or_null"
     },
     {
       "name": "working_target_meaning",
-      "type": "str"
+      "type": "str_or_null"
     },
     {
       "name": "working_target_source",

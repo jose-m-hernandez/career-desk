@@ -1,0 +1,15 @@
+{
+  "id": "applications-index",
+  "format": "csv",
+  "columns": [
+    {"name": "role_id", "type": "opaque_ref"},
+    {"name": "application_id", "type": "opaque_id_or_empty"},
+    {"name": "company", "type": "name_label"},
+    {"name": "role", "type": "name_label"},
+    {"name": "stage", "type": "enum", "values": ["pursue", "discovered", "watchlist", "exception_needed", "applied", "interviewing", "closed_posting_gone", "closed_no_response", "closed_by_owner", "completed_no_further_action", "dropped_from_marketplace", "resume_to_recruiter", "recruiter_screen", "hm_screen", "technical", "onsite", "offer", "accepted", "declined_by_owner", "rejected", "withdrawn", "ghosted"]},
+    {"name": "last_change", "type": "date"},
+    {"name": "link", "type": "url"}
+  ],
+  "extra_columns": false,
+  "notes": "Contract version 2: one row per application, sent or not. Every row has role_id; application_id is empty until the application is sent, and no two rows share one. A role with an unsent row has that row only, and no id is both a role_id and an application_id. The other columns are as in applications-index.schema.json."
+}

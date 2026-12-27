@@ -1,0 +1,31 @@
+{
+  "id": "application-steps",
+  "format": "json",
+  "keys": [
+    {"name": "schema_version", "type": "int"},
+    {"name": "applications", "type": "list"}
+  ],
+  "extra_keys": false,
+  "require_version": 2,
+  "id_pattern": "[A-Z][0-9]{4,6}",
+  "step_names": [
+    "posting saved",
+    "employer research",
+    "requirement map",
+    "apply-or-drop verdict",
+    "resume",
+    "resume lines approved",
+    "letter",
+    "letter lines approved",
+    "letter structure",
+    "reader test",
+    "files to send"
+  ],
+  "approval_step_names": [
+    "resume lines approved",
+    "letter lines approved"
+  ],
+  "step_states": ["done", "left", "not_needed", "unknown"],
+  "description": "The steps of each job application, contract version 2.",
+  "notes": "Every object is closed. Each entry fills application_id once the application is sent, else role_id, and leaves the other empty; neither id is listed twice. Every name in step_names is listed once. unapproved is allowed only on approval_step_names. send.resume_version is empty when not sent, else v and a number from 1 to 999, or unknown."
+}

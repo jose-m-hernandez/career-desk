@@ -139,7 +139,7 @@ class TestJobsCore(unittest.TestCase):
         del d["funnel"]["applied"]
         self.assertEqual(rule_of(d), "missing key")
         d = doc()
-        d["schema_version"] = 2
+        d["schema_version"] = 3
         self.assertEqual(rule_of(d), "schema_version")
 
     def test_nested_object_in_a_scalar_slot_refused(self):
@@ -161,7 +161,7 @@ class TestJobsCore(unittest.TestCase):
         m = view_model(doc())
         self.assertEqual(view_model(doc()), m)  # a rerun is identical
         self.assertEqual(m["lastUpdated"], "2099-02-20")  # the 2099-12-31 interview is after generated_at: skipped
-        self.assertIn("the view ran 2099-03-10", m["summary"]["note"])
+        self.assertIn("the export was generated 2099-03-10.", m["summary"]["note"])
         d = doc()
         d["generated_at"] = "2099-12-31T23:00:00Z"  # move the clock: the future interview now counts
         self.assertEqual(view_model(d)["lastUpdated"], "2099-12-31")

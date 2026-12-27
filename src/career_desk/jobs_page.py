@@ -10,6 +10,9 @@ not). Cells that hold only a count, a date or a fixed label are not tested.
 
 A string the view model withheld for a hidden character (contract.Withheld) is a
 dash too, counted apart from the amounts; that count is printed only above 0.
+
+A version 2 model (known by its counts block) adds who acts next and when that
+was written to two tables, and the sender's counts as a panel of their own.
 """
 
 import datetime
@@ -17,14 +20,14 @@ import re
 import zoneinfo
 
 from . import page as P
-from .contract import Refusal, Withheld
+from .contract import Refusal, Withheld, index_ids
 from .deadline import Redactions, build_deadline
 from .dump import DEADLINE_SCHEMA
 from .funnel import stage_label
 from .funnel_page import stage_funnel_panel
 from .jobs_core import view_model
 from .loader import EXPORT_SCHEMA, INDEX_SCHEMA
-from .words import stage_name, stage_word
+from .words import ACTOR_WORDS, stage_name, stage_word
 
 DASH = "\u2013"
 _PLAIN_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -86,6 +89,15 @@ def _src(entry, now, extra=""):
     return f"Source: {P.e(P._file(entry))}. As of {P.e(P._shown(entry.freshness))}{P._stale_mark(entry, now)}.{extra}"
 
 
+def _generated_local(entry):
+    """The export's generated_at in local time, or "" when it is not a full UTC stamp.
+
+    The view model holds only its UTC day, so that dump is the same on any machine; drawn as it
+    is, that day reads as tomorrow on a US evening.
+    """
+    return P._shown(entry.rows[0].get("generated_at"))
+
+
 def _state_panel(title, entry, what):
     """The panel for a feed that is absent, missing or refused. Never a number."""
     if entry is None:
@@ -120,7 +132,28 @@ def _counts_panel(model, entry, now, c):
         ("Roles in all", _keyed("summary.total", s["total"])),
         ("Newest record", _td(P.e(model["lastUpdated"]), "nw")),
     ]
-    return _kv_panel("Jobs: counts", _src(entry, now), rows, c.text(s["note"]))
+    note, local = c.text(s["note"]), _generated_local(entry)
+    if local:  # after the amount test: a date with a time on it would fail that test and dash the note
+        # TODO(generated-note): tied to jobs_core's words for the note; reword the two together.
+        note = note.replace(f"the export was generated {model['jobs_funnel']['as_of']}.",
+                            f"the export was generated {P.e(local)}.")
+    return _kv_panel("Jobs: counts", _src(entry, now), rows, note)
+
+
+def _sender_counts_panel(model, entry, now, c):
+    """Version 2's counts block as sent. desk.faults says at the top of the page where it does not add up."""
+    counts = model["counts"]
+    applied, reached = counts["applied"], counts["reached"]
+    figures = [("Applied", "applied.total", applied["total"])]
+    figures += [(f"Applied: {word}", f"applied.{key}", applied[key])
+                for key, word in (("direct", "direct"), ("via_recruiter", "via recruiter"), ("other", "other"))]
+    figures.append(("Interviews (not applications)", "interviews", counts["interviews"]))
+    figures += [(f"Reached: {stage_word(stage)}", f"reached.{stage}", reached[stage])
+                for stage in ("applied", "resume_to_recruiter", "recruiter_screen", "hm_screen", "technical", "onsite")]
+    figures += [(word, key, counts[key]) for word, key in
+                (("Offered", "offered"), ("Accepted", "accepted"), ("Live", "live"), ("Not sent", "not_sent"))]
+    rows = [(word, _keyed("counts." + key, value)) for word, key, value in figures]
+    return _kv_panel("Jobs: sender's counts", _src(entry, now, " Counted by the sender."), rows)
 
 
 def _resume_counted(model):
@@ -132,7 +165,7 @@ def _resume_counted(model):
 def _rail_panel(model, entry, now, c):
     body = []
     for col in model["rail"]:
-        detail = _pairs(c, {k: v for k, v in col.items() if k in ("direct", "via_recruiter", "sightings")})
+        detail = _pairs(c, {k: v for k, v in col.items() if k in ("direct", "via_recruiter", "other", "sightings")})
         if isinstance(col.get("parts"), dict):
             detail = (detail + "; " if detail else "") + _pairs(c, col["parts"])
         exits = "; ".join(f"{c.text(x['label'])} {c.num(x['count'])}" for x in col["exits"])
@@ -153,15 +186,28 @@ def _chart_panel(model, entry, now, c):
     return stage_funnel_panel(model["jobs_funnel"], _src(entry, now), _Cells(), _resume_counted(model))
 
 
-def _funnel_panel(model, entry, now, c, index_ids=None):
+_WHO_HEAD = ["Who acts", "Action written"]
+
+
+def _who_cells(c, row, second):
+    """Version 2's two cells under _WHO_HEAD; nothing in version 1."""
+    if not second:
+        return ""
+    actor = row.get("next_actor")
+    return _td(c.text(ACTOR_WORDS.get(actor, actor)), "nw") + _td(c.text(row.get("next_action_written")), "nw")
+
+
+def _funnel_panel(model, entry, now, c, app_ids=None, unlisted="not in the index"):
+    """app_ids is the application ids the index has, or None: show the export's own (version 1, no index)."""
     f = model["jobs_funnel"]
     # A row with no stage or count key reads as None rather than stopping the render.
-    resumed = _resume_counted(model)
+    note_due = _resume_counted(model)  # said once: an export may list its Applied row more than once
     stages = []
     for i, r in enumerate(f["roles_funnel"]):
         name, cls = c.text(stage_name(stage_label(r))), "nw"
-        if resumed and "applied" in (r.get("key"), r.get("stage")):
+        if note_due and "applied" in (r.get("key"), r.get("stage")):
             name, cls = f'{name} <span class="quiet">· includes resume to recruiter</span>', ""
+            note_due = False
         stages.append(f'<tr>{_td(name, cls)}{_keyed("funnel.roles." + str(i), c.figure(r.get("count")))}</tr>')
     by_word = {}
     for stage, n in f["live_by_stage"].items():
@@ -174,24 +220,28 @@ def _funnel_panel(model, entry, now, c, index_ids=None):
         ("Live applications", _keyed("funnel.live_count", f["live_count"])),
         ("Live by stage", _td(_pairs(c, by_word) if by_word else DASH)),
     ]
+    second = "counts" in model
     live = []
     for r in f["live"]:
         ident = r.get("application_id")
-        shown = "not in the index" if index_ids is not None and ident not in index_ids else c.ident(ident)
+        shown = unlisted if app_ids is not None and ident not in app_ids else c.ident(ident)
         stage = c.text(stage_word(r["stage"])) if r.get("stage") else DASH
         live.append(
             f'<tr>{_td(shown, "mono")}{_td(c.name(r["company"]))}{_td(c.name(r["role"]))}'
             f'{_td(stage)}{_td(c.text(r["last_event_at"]), "nw")}{_td(c.num(r["days_since_last_event"]), "nw")}'
-            f'{_td(c.text(r["next_action"]), "brk")}{_td(c.text(r["next_action_date"]), "nw")}</tr>'
+            f'{_td(c.text(r["next_action"]), "brk")}{_td(c.text(r["next_action_date"]), "nw")}{_who_cells(c, r, second)}</tr>'
         )
-    live_table = _rows_table(["Application", "Company", "Role", "Stage", "Last event", "Days", "Next action", "Next date"], live,
-                             "Scroll sideways for the days and next-action columns.", "No live applications in this export.")
+    head = ["Application", "Company", "Role", "Stage", "Last event", "Days", "Next action", "Next date"]
+    head += _WHO_HEAD if second else []
+    live_table = _rows_table(head, live, "Scroll sideways for the days and next-action columns.",
+                             "No live applications in this export.")
     top = "".join(f"<tr>{_td(P.e(k), 'nw')}{v}</tr>" for k, v in summary)
     stage_table = _rows_table(["Stage", "Roles"], stages, "", "No role funnel in this export.")
     note = c.text(f["roles_funnel_note"]) if f.get("roles_funnel_note") else ""
     inner = (f'<div class="scroll"><table><tbody>\n{top}\n</tbody></table></div>\n{stage_table}\n'
              f'<p class="quiet" style="margin-top:8px">{note}</p>\n{live_table}')
-    return P._panel("Jobs: funnel and live applications", _src(entry, now, f" As of {P.e(f['as_of'])}."), inner)
+    as_of = _generated_local(entry) or f["as_of"]
+    return P._panel("Jobs: funnel and live applications", _src(entry, now, f" As of {P.e(as_of)}."), inner)
 
 
 def _offer_panel(model, entry, now, c):
@@ -231,14 +281,22 @@ def _pinned_panel(model, entry, now, c):
     return P._panel("Jobs: pinned interviews", _src(entry, now), table + f'\n<p class="quiet" style="margin-top:8px">{c.text(model["pinned_interviews_note"])}</p>')
 
 
-def _unsent_panel(model, entry, now, c):
+def _unsent_panel(model, entry, now, c, index_roles=None, unlisted="not in the index"):
+    """index_roles is the role ids a version 2 index has (none with no index read), or None in version 1."""
+    second = "counts" in model
+
+    def role(r):
+        ident = r.get("role_id")
+        return unlisted if index_roles is not None and ident not in index_roles else c.ident(ident)
+
     rows = [
-        f'<tr>{_td(c.ident(r.get("role_id")), "mono")}{_td(c.name(r.get("employer_canonical")))}{_td(c.name(r.get("title_canonical")))}'
-        f'{_td(c.text(r.get("send_state")))}{_td(c.text(r.get("next_action")), "brk")}{_td(c.text(r.get("next_action_date")), "nw")}</tr>'
+        f'<tr>{_td(role(r), "mono")}{_td(c.name(r.get("employer_canonical")))}{_td(c.name(r.get("title_canonical")))}'
+        f'{_td(c.text(r.get("send_state")))}{_td(c.text(r.get("next_action")), "brk")}{_td(c.text(r.get("next_action_date")), "nw")}'
+        f'{_who_cells(c, r, second)}</tr>'
         for r in model["unsent_applications"]
     ]
-    table = _rows_table(["Role", "Employer", "Title", "Send state", "Next action", "Next date"], rows,
-                        "Scroll sideways for the next-action columns.", "No unsent applications in this export.")
+    head = ["Role", "Employer", "Title", "Send state", "Next action", "Next date"] + (_WHO_HEAD if second else [])
+    table = _rows_table(head, rows, "Scroll sideways for the next-action columns.", "No unsent applications in this export.")
     return P._panel("Jobs: unsent applications", _src(entry, now), table + f'\n<p class="quiet" style="margin-top:8px">{c.text(model["unsent_applications_note"])}</p>')
 
 
@@ -298,10 +356,19 @@ def jobs_panels(entries, now):
         else:
             c = _Cells()
             index = next((x for x in entries if x.schema == INDEX_SCHEMA), None)
-            ids = {row["id"] for row in index.rows} if index is not None and index.state == "ok" else None
+            rows = index.rows if index is not None and index.state == "ok" else None
+            second = "counts" in model
+            by_app, by_role = index_ids(rows)  # by kind: an application id is never looked up as a role id
+            # Version 2 shows no id that no index was asked about; version 1 shows the export's own.
+            ids = set(by_app) if second or rows is not None else None
+            roles = set(by_role) if second else None
+            unlisted = "not checked" if rows is None else "not in the index"
             parts = [f(model, entry, now, c) for f in (_counts_panel, _rail_panel, _chart_panel)]
-            parts.append(_funnel_panel(model, entry, now, c, ids))
-            parts.extend(f(model, entry, now, c) for f in (_offer_panel, _work_panel, _pinned_panel, _unsent_panel))
+            if second:
+                parts.insert(1, _sender_counts_panel(model, entry, now, c))
+            parts.append(_funnel_panel(model, entry, now, c, ids, unlisted))
+            parts.extend(f(model, entry, now, c) for f in (_offer_panel, _work_panel, _pinned_panel))
+            parts.append(_unsent_panel(model, entry, now, c, roles, unlisted))
             parts.append(_withheld(c))
     if deadlines:
         parts.append(_deadline_panel(deadlines, entry, doc, now))

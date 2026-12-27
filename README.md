@@ -39,7 +39,9 @@ names the rule. On the page it does not name the contents of any cell.
 - **A manifest word is shown only in a fixed shape.** The page names a feed as
   the command line does. It shows a schema id only when that schema loaded, an
   application id only when it is a capital letter and four to six digits and, where
-  the index was read, the index has it ("not in the index" otherwise), and a
+  the index was read, the index has it ("not in the index" otherwise; a version 2
+  trail's role id is shown by the same rule, and a version 2 id is not shown when
+  no index was read), and a
   file name only when it is `trail-<that id>.csv` for a trail, or
   `<schema id>.<format>` for any other feed whose schema loaded. Otherwise the
   cell reads `not shown`.
@@ -50,8 +52,8 @@ names the rule. On the page it does not name the contents of any cell.
   next action or a next date, overdue first, then today, then the next seven
   days, then rows with no date; five rows, then "N more". A row closed in the
   index that the export still gives a date or an action stays in Due and says
-  "closed in the index". The export does not say who acts next, and the page
-  says so.
+  "closed in the index". A version 1 export does not say who acts next, and the
+  page says so; a version 2 row says who acts and when the action was written.
 - **Open applications first.** They are listed by next date, then those with no
   next step ("no next step" where the export's row for it is empty, "next step
   not known" where the export has no row for it); closed ones fold under "Closed (N)". A stage is shown by a word;
@@ -60,8 +62,9 @@ names the rule. On the page it does not name the contents of any cell.
   feed the manifest lists that is stale, refused, missing or dated in the future
   is also named at the top. A section carries its own mark for the feeds it is
   mainly drawn from, not for every feed it reads: the Applications table has
-  none for a trail, and the Jobs panels none for the applications index. A
-  stale, missing or future-dated trail of an application that is not selected
+  none for a trail, and of the Jobs panels only "Jobs: funnel and live
+  applications" is marked for the applications index (it says which ids the
+  index lacks). A stale, missing or future-dated trail of an application that is not selected
   has no trail panel. A kind of feed the manifest does not list at all is named
   at the top as missing and marks no section. One application's trail that is
   not listed is not named there while another trail is: its row says
@@ -76,14 +79,17 @@ names the rule. On the page it does not name the contents of any cell.
 - **Two counts that disagree are both kept.** Only like is compared with like:
   the roles the rail's applications name against the roles funnel's applied
   row, in one line naming both.
-- **Times are local.** They show in the zone of the machine that renders, with
-  the zone's short name. A pinned interview time that cannot be converted (one
-  given with no date, say) stays as given, marked PT.
+- **Times are local.** The page and the plain read command show them in the zone
+  of the machine that runs them, with the zone's short name. A date with no time
+  of day is shown as it is. A pinned interview time that cannot be converted (one
+  given with no date, say) stays as given, marked PT. `dump` prints the view
+  model's own values, which do not move with the zone.
 - **The Application steps panel draws no id from its feed and names no file.**
   An application the index does not list is shown by its place in the feed
   ("Application 3, not in the index"). `dump` likewise gives that place and no
   id in `application_steps`. When no index was read, the heading is the place
-  alone ("Application 3") and `dump` gives `in_index` as `null`.
+  alone ("Application 3"). `dump` gives `in_index` as `null` when the manifest
+  lists no index, and exits 2 when it lists one that is refused or missing.
 - **A steps feed is checked all the way down.** Every object in it is closed, the
   step names come from a list in its schema, and one bad entry refuses the whole
   feed by rule name. For a bad entry, the command-line message names the rule,
@@ -126,8 +132,8 @@ names the rule. On the page it does not name the contents of any cell.
 
 ## Refusal, by example
 
-Given an export whose manifest has a trail feed naming an application that is
-not in the applications index, the plain read command
+Given a version 1 export whose manifest has a trail feed naming an application
+that is not in the applications index, the plain read command
 (`python3 -m career_desk`) exits 2 and prints:
 
     refused: feed 3: unknown application_id
@@ -145,11 +151,29 @@ is not on the list, and it is the third feed.
 
 The other feeds still show.
 
-One refusal differs. When an object inside the export feed lacks a required key
-(an application without `next_action`, say), `render` still writes the page
-with its "Refused." panel, then prints the refusal line, which ends
-` in export.json`, and exits 2. `dump` prints the same line and exits 2. A
-missing top-level key is an ordinary refusal: `render` exits 0.
+`dump` exits 2 for a refused export, deadline or steps feed, and for an
+applications index that the manifest lists and that is refused or missing. A
+refused trail does not change its exit.
+
+A version 2 export does not refuse such a trail. It is counted as rows that
+match no application, a fault (see "Faults" below), and the commands exit 0.
+
+Two faults leave the export incomplete, and for these `render` does not exit 0.
+It still writes the page with its "Refused." panel, then prints the refusal line
+and exits 2:
+
+- **The export feed lacks a required key**, at the top level or in an object
+  inside it (an application without `next_action`, say). The line names the key
+  and ends ` in export.json`; the plain read and `dump` print the same line and
+  exit 2.
+- **The manifest names two export feeds, or two deadline feeds.** The line reads
+  `the manifest names more than one export feed` (or `deadline feed`). The plain
+  read exits 2 with it too, unless a feed is itself refused, when it names that
+  first. `dump` exits 2 on both, and words the export one its own way.
+
+`render` does not exit 0 either when the manifest is refused or missing (an
+unknown `schema_version`, say). It writes the empty page, prints the line the
+plain read and `dump` print, and exits 2.
 
 To reproduce it, make an empty scratch folder outside the repo and put its path
 in place of `<scratch>`. From the repo root, copy the shipped export and change
@@ -180,7 +204,10 @@ Write the page:
     DESK_EXPORT_DIR=fixtures/export PYTHONPATH=src python3 -m career_desk render --out out
 
 Open `out/index.html`. `--select <application id>` picks which application's
-trail is shown; the default is the first application that has one.
+trail is shown; the default is the first application that has one. For a version
+2 application not yet sent, give its role id.
+
+`python3 -m career_desk --help` prints the three commands and exits.
 
 The export folder has no default: set `DESK_EXPORT_DIR` or the program refuses
 and says so. Use an absolute path, or run from the repo root.
@@ -207,6 +234,85 @@ and how many are live and left there, and no marks. A stage whose count is missi
 or is not a whole number of 0 or more is listed as pending, never shown as 0.
 `fixtures/export-jobs-funnel` is an invented export that fills it.
 
+## Contract version 2
+
+The manifest names the version. A `manifest.json` with no `schema_version` key,
+or with `1`, is version 1; `2` is version 2; any other value refuses the
+manifest. In a version 2 export the applications index, the jobs export and the
+steps feed are each checked by their version 2 schema
+(`fixtures/schemas/*.v2.schema.json`) and rule row (`intake.py`), and so must be
+version 2 themselves. The trail, vocab and deadline files are unchanged. A
+version 2 field in a version 1 export is refused, and a version 1 export reads
+as before.
+
+The applications index is the one list the other feeds must match: one row per
+application, sent or not. A row that refers to an application names it by
+`application_id` once sent, else by `role_id`.
+
+Every field that version 2 adds or changes, in full. "Id" is a capital letter
+and four to six digits. "Count" is a whole number from 0 to 99999. "Date" is a
+real `YYYY-MM-DD` day. None carries pay, a contact's name or message text. That
+is true of the new fields only: `next_action` and the note phrases are version 1
+free text, checked for their characters and shape and not for their meaning, and
+the sender leaves `next_action` empty.
+
+| File | Field | Type | Allowed values |
+|---|---|---|---|
+| `manifest.json` | `schema_version` | int | absent or `1` (version 1), `2` |
+| `manifest.json`, a trail row | `role_id` | string | an id; in place of `application_id` before sending, never both. The file is `trail-<that id>.csv` |
+| `applications-index.csv` | `role_id` (with `application_id`, replaces `id`) | string | an id, on every row. Repeats only across one role's sent rows |
+| `applications-index.csv` | `application_id` | string | an id that no other row has and no `role_id` equals, or empty until sent. A role with an empty one has no other row |
+| `export.json` | `schema_version` | int | `2` |
+| `export.json` `applications[]` | `next_actor` (was written empty) | string | `you`, `them`, `career`, `unknown` |
+| `export.json` `applications[]` | `next_action_written` | string | the date the next action was written; empty exactly when `next_action` and `next_action_date` are both empty |
+| `export.json` `unsent_applications[]` | `next_actor` | string | `you`, `them`, `career`, `unknown` |
+| `export.json` `unsent_applications[]` | `next_action_written` | string | as for `applications[]` |
+| `export.json` `unsent_applications[]` | `role_id` (could be empty) | string | an id |
+| `export.json` `interviews[]`, `pinned_interviews[]` | `application_id`, `role_id` | string | both keys present; exactly one an id, the other empty |
+| `export.json` `roles_funnel[]` | `key` | string | `sighted`, `eligible`, `pursue`, `applied`, `resume_to_recruiter`, `recruiter_screen`, `hm_screen`, `technical`, `onsite`, `offer`, `accepted`, `interviewed`, `offered`; never empty, each at most once. `signed` is version 1 only |
+| `export.json` | `counts` | object | the keys below, all required |
+| `export.json` `counts` | `applied.total`, `applied.direct`, `applied.via_recruiter`, `applied.other` | int | counts. One per sent application, a resume handed to a recruiter included |
+| `export.json` `counts` | `interviews` | int | count of interviews, not of applications |
+| `export.json` `counts` | `reached.applied`, `reached.resume_to_recruiter`, `reached.recruiter_screen`, `reached.hm_screen`, `reached.technical`, `reached.onsite` | int | counts of applications with an event for that exact stage; `applied` also counts any with a later stage |
+| `export.json` `counts` | `offered` | int | distinct applications with an offer or accepted event |
+| `export.json` `counts` | `accepted` | int | the part of `offered` with an accepted event |
+| `export.json` `counts` | `live` | int | sent applications whose latest stage is not rejected, withdrawn, ghosted, declined or accepted |
+| `export.json` `counts` | `not_sent` | int | prepared or held, the role still before sending, no application |
+| `application-steps.json` | `schema_version` | int | `2` |
+| `application-steps.json` `applications[]` | `application_id`, `role_id` (replace `id`) | string | both keys present; exactly one an id, the other empty. No id twice, under either key. A sent entry fills `application_id`. A `role_id` entry is not sent, so its role must have no sent application in the index (rule `sent role`) |
+| `application-steps.json` `versions.resume`, `versions.letter` | `latest` | string | `v` and a number from 1 to 999, or empty when the count is 0 (`v1000` and longer are refused; version 1 takes any length) |
+| `application-steps.json` `steps[]` | the list | list | all eleven step names, each once |
+| `application-steps.json` `steps[]` | `state` | string | `done`, `left`, `not_needed`, `unknown` |
+| `application-steps.json` `send` | `resume_version` | string | empty when not sent; else `v` and a number from 1 to 999 (`v1000` and longer are refused), or `unknown` |
+
+### Faults
+
+A fault is stated, not refused: nothing is dropped and no figure is changed.
+All three commands say it and exit as they do for a stale feed (0, unless
+something is also refused).
+
+- **A row that matches no index row** is counted by feed and number, never id.
+  The plain read and `dump` print the count; the page puts it in the Sources
+  line. A trail whose id the index does not have counts by its rows (one with no
+  row is counted as an empty file). None of its rows is drawn, and neither its id
+  nor its file name is shown. With no index read nothing can be matched, and the
+  trail is refused as in version 1.
+- **An unmatched id is in no output.** The page and `dump` print "not in the
+  index" in its place. When the index is missing or refused, no id from a feed or
+  the manifest can be checked, so the page shows none ("not checked" or
+  "not shown"), and `dump` exits 2 when the manifest lists the index and prints
+  "not checked" when it does not. Free text is not searched: an id a sender
+  writes into a note or a next action is printed as written.
+- **A counts block that does not add up** is named by the sums that fail, at the
+  top of the page, by the plain read and by `dump`. The Desk checks that
+  `direct + via_recruiter + other` is `applied.total`; that `reached.applied` is
+  `applied.total` and no other `reached` figure, `offered` or `live` is above
+  it; that `accepted` is not above `offered`; and that the block agrees with the
+  export's other figures of the same name: `funnel.applied` (count, direct, via
+  recruiter), `funnel.interviews`, `funnel.offered`, `funnel.accepted`,
+  `offer_target.offered` and `accepted`, `summary.live_applications`, and the
+  number of `unsent_applications` rows (`not_sent`).
+
 ## Fixture folders
 
 `fixtures/schemas` holds the schemas. The other folders are invented exports:
@@ -223,6 +329,8 @@ or is not a whole number of 0 or more is listed as pending, never shown as 0.
 | `export-jobs` | The Jobs panels from the jobs feed, with no live application (the funnel shows roles only), no pinned interview or unsent application, and the deadline panel from `deadline.json`. No Applications or Trail feed, and no steps feed. |
 | `export-steps` | The sample that agrees: index, export and steps feed name the same three invented companies, one not yet sent. |
 | `export-disagree` | As `export-steps`, but with no unsent application, and an applied roles count that disagrees. |
+| `export-v2` | Contract version 2, every feed agreeing: a role with two applications, one not yet sent, a trail for each kind of id, the counts block. |
+| `export-v2-faults` | As `export-v2`, plus a steps entry and a pinned interview that match no index row, and a counts block whose parts do not make its total. |
 
 The deadline panel fills from `export-jobs`, `export-jobs-deadline`,
 `export-jobs-page` and `export-jobs-processes`.
@@ -255,6 +363,14 @@ The deadline panel fills from `export-jobs`, `export-jobs-deadline`,
 - `src/career_desk/loader.py` reads the manifest, refuses a folder that holds
   anything unnamed, and reads the feeds the manifest names.
 - `src/career_desk/contract.py` checks a feed against its schema.
+- `src/career_desk/intake.py` holds the fixed rules for the four JSON feeds:
+  which file may name which schema, and what each object's keys and values may
+  be, in each contract version; and the version 2 index's rules across rows.
+- `src/career_desk/desk.py` works out what the page says about the feeds
+  together: what is due, which sources need a look, rows that match no
+  application and counts that disagree.
+- `src/career_desk/words.py` holds the page's words for stage codes and for who
+  acts next.
 - `src/career_desk/steps.py` checks everything below the top level of the steps
   feed and builds its view; `steps_page.py` draws the Application steps panel.
 - `src/career_desk/page.py` and `jobs_page.py` write the static page.

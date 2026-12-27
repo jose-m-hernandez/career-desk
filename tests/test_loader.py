@@ -11,7 +11,7 @@ import support
 from support import ExportCase, move_out, sha256
 
 from career_desk.contract import Refusal, check_csv
-from career_desk.loader import ENV_VAR, _safe_path, load_export
+from career_desk.loader import ENV_VAR, _safe_path, load_export, read_export
 
 
 class TestLoader(ExportCase):
@@ -23,6 +23,23 @@ class TestLoader(ExportCase):
         feed = feeds["applications-index"]
         self.assertEqual(len(feed.rows), 6)
         self.assertEqual(feed.freshness, "2099-01-15T09:00:00Z")
+
+    def test_a_null_working_target_loads_through_read_export(self):
+        # fixtures/export has no deadline feed; the jobs fixture is the invented one that does
+        self.export = self.tmp / "jobs"
+        shutil.copytree(support.ROOT / "fixtures" / "export-jobs", self.export)
+        path = self.export / "deadline.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+
+        def deadline():
+            _, entries = read_export({ENV_VAR: str(self.export)}, support.SCHEMA_DIR)
+            return next(e for e in entries if e.name == "deadline")
+
+        self.assertEqual(deadline().state, "ok")  # control: the dated fixture loads
+        doc.update(working_target=None, working_target_kind="", working_target_meaning="")
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        entry = deadline()
+        self.assertEqual((entry.state, entry.reason), ("ok", None))
 
     # (a) path refusals
     def test_a_refuses_dotdot_absolute_and_symlink_escape(self):
@@ -97,7 +114,7 @@ class TestLoader(ExportCase):
         (read, render, dump), page = support.three_commands(self, self.export, self.tmp / "out")
         self.assert_manifest_refused(read)
         self.assert_manifest_refused(dump)
-        self.assertEqual((render.returncode, render.stderr), (0, ""))
+        self.assertEqual((render.returncode, render.stderr), (2, read.stderr))
         self.assertIn('rule <span class="mono">unreadable</span>', page)
 
     def test_a_deeply_nested_manifest_is_refused_by_rule_without_a_traceback(self):
@@ -108,7 +125,7 @@ class TestLoader(ExportCase):
             self.assertEqual((run.returncode, run.stdout), (2, ""))
             self.assertTrue(run.stderr.startswith("refused: "), run.stderr)
             self.assertIn("'feeds' list", run.stderr)
-        self.assertEqual((render.returncode, render.stderr), (0, ""))
+        self.assertEqual((render.returncode, render.stderr), (2, read.stderr))
         self.assertIn('rule <span class="mono">manifest</span>', page)
 
     def test_a_feed_in_an_unsearchable_subfolder_is_refused_without_its_name(self):
@@ -131,7 +148,7 @@ class TestLoader(ExportCase):
             self.assertEqual(run.returncode, 2)
             # 3.9 is_file() raises on the manifest; newer Pythons read it as missing
             self.assertRegex(run.stderr, r"^refused: .*(unreadable|manifest\.json is missing)")
-        self.assertEqual((render.returncode, render.stderr), (0, ""))
+        self.assertEqual((render.returncode, render.stderr), (2, read.stderr))
 
     def test_an_export_under_an_unsearchable_folder_is_refused_without_its_name(self):
         parent = self.tmp / support.PLANT
@@ -239,19 +256,25 @@ class TestLoader(ExportCase):
     def test_command_line_says_the_shipped_stamps_are_in_the_future(self):
         lines = self.command_lines()
         self.assertEqual(len(lines), 3)
-        self.assertEqual(lines[0], "applications-index: 6 rows, date is in the future, as of 2099-01-15T09:00:00Z")
+        self.assertEqual(lines[0], "applications-index: 6 rows, date is in the future, as of 2099-01-15 09:00 UTC")
         self.assertNotIn("stale", "\n".join(lines))
         self.assertNotIn("fresh", "\n".join(lines))
+
+    def test_command_line_prints_both_feeds_that_share_a_name(self):
+        self.edit_manifest(lambda f: f[2].__setitem__("name", "trail"))  # as the row before it
+        self.assertEqual([line.split(",")[0] for line in self.command_lines()],
+                         ["applications-index: 6 rows", "trail: 14 rows", "trail: 4 rows"])
 
     def test_command_line_says_fresh_for_a_stamp_of_this_minute(self):
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.edit_manifest(lambda f: f[0].__setitem__("freshness", stamp))
-        self.assertEqual(self.command_lines()[0], f"applications-index: 6 rows, fresh as of {stamp}")
+        shown = f"{stamp[:10]} {stamp[11:16]} UTC"  # support pins the zone; the line shows no seconds
+        self.assertEqual(self.command_lines()[0], f"applications-index: 6 rows, fresh as of {shown}")
 
     def test_command_line_says_stale_for_a_2020_stamp_only(self):
         self.edit_manifest(lambda f: f[0].__setitem__("freshness", "2020-01-15T09:00:00Z"))
         lines = self.command_lines()
-        self.assertRegex(lines[0], r"^applications-index: 6 rows, stale, \d+ d, as of 2020-01-15T09:00:00Z$")
+        self.assertRegex(lines[0], r"^applications-index: 6 rows, stale, \d+ d, as of 2020-01-15 09:00 UTC$")
         for line in lines[1:]:
             self.assertIn(", date is in the future, as of 2099-", line)
 

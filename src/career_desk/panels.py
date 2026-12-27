@@ -22,7 +22,7 @@ WEEK_FIELDS = "week_start week_end"  # week_log_rows is dropped on purpose
 PINNED_FIELDS = "conversation_id date start_time_pt kind status company role_id application_id medium evidence_tier"
 UNSENT_FIELDS = (
     "role_id employer_canonical title_canonical send_state send_state_at pipeline_state "
-    "next_action next_action_date req_id_or_url"
+    "next_action next_action_date req_id_or_url next_actor next_action_written"  # the last two are version 2's
 )
 DISPLAY_FIELDS = "roles withheld excluded_fields note"
 DISPLAY_ROW_FIELDS = "role_id employer_canonical title_display pipeline_state priority next_action_date last_changed stage"

@@ -83,6 +83,20 @@ class TestJsonFeeds(JsonCase):
         self.edit("export.json", lambda d: d.update(schema_version=2))
         self.assertEqual(self.refused_rule(), "schema_version")
 
+    def test_a_null_working_target_and_its_texts_pass_the_contract(self):
+        # date_or_null and str_or_null: null passes; a number is refused as "type" (DEV-20261221-22)
+        self.edit("deadline.json", lambda d: d.update(working_target=None, working_target_kind=None,
+                                                      working_target_meaning=None))
+        self.assertEqual(self.load()["deadline"].name, "deadline")  # control: null passes
+        for name in ("working_target", "working_target_kind", "working_target_meaning"):
+            for bad in (5, True, [PLANT]):
+                self.edit("deadline.json", lambda d, name=name, bad=bad: d.update({name: bad}))
+                self.assertEqual(self.refused_rule(), "type", f"{name} {bad!r}")
+
+    def test_a_null_hard_date_is_still_refused_by_the_contract(self):
+        self.edit("deadline.json", lambda d: d.update(hard_date=None))
+        self.assertEqual(self.refused_rule(), "type")
+
     def test_wrong_type_refused_and_bool_is_not_int(self):
         self.edit("export.json", lambda d: d.update(summary=[PLANT]))
         self.assertEqual(self.refused_rule(), "type")

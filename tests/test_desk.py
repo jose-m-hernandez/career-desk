@@ -384,6 +384,14 @@ class TestSources(DeskCase):
                 for title in ("Due", "Application steps"):
                     self.assertIn(f"Source problem. {words}.", panel(self.page(), title))
 
+    def test_a_stale_index_marks_the_jobs_funnel_panel(self):
+        title = "Jobs: funnel and live applications"
+        self.assertNotIn("Source problem.", panel(self.page(), title))  # control
+        support.edit_row(self.export, 0, freshness="2099-01-01T00:00:00Z")
+        page = self.page()
+        self.assertEqual(panel(page, title).count("Source problem. applications-index is stale."), 1)
+        self.assertNotIn("Source problem.", panel(page, "Jobs: counts"))  # it draws nothing from the index
+
     def test_a_feed_dated_after_the_render_time_is_never_fresh(self):
         page = self.page(datetime.datetime(2099, 3, 1, 12, 0))
         self.assertIn("export: date is in the future", page)
@@ -398,6 +406,19 @@ class TestSources(DeskCase):
             run = support.run_desk(self.export, "render", "--out", str(self.tmp / "out"))
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn("2099-03-10 02:00 PDT", (self.tmp / "out" / "index.html").read_text(encoding="utf-8"))
+
+    def test_the_jobs_panels_show_the_exports_own_time_in_the_local_zone(self):
+        support.use_fixture(self.export, "export-steps")
+        path = self.export / "export.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["generated_at"] = "2099-03-10T03:00:00Z"  # the evening before in Los Angeles
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"TZ": "America/Los_Angeles"}):
+            run = support.run_desk(self.export, "render", "--out", str(self.tmp / "out"))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        page = (self.tmp / "out" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("As of 2099-03-09 20:00 PDT.", panel(page, "Jobs: funnel and live applications"))
+        self.assertIn("the export was generated 2099-03-09 20:00 PDT.", panel(page, "Jobs: counts"))
 
 
 class TestTimesPastTheCalendar(ExportCase):
@@ -476,6 +497,15 @@ class TestCounts(DeskCase):
         rows = re.findall(r"<tr>(.*?)</tr>", panel(self.page(), "Jobs: funnel and live applications"))
         said = [" ".join(words_of(x).split()) for x in rows if "includes resume to recruiter" in x]
         self.assertEqual(said, ["Applied · includes resume to recruiter 2"])  # beside the Applied row, nowhere else
+
+    def test_an_applied_row_listed_twice_says_resume_to_recruiter_once(self):
+        def change(doc):
+            doc["applications"][0].update(latest_stage="resume_to_recruiter", reached_stage="resume_to_recruiter")
+            doc["roles_funnel"].insert(0, dict(doc["roles_funnel"][0]))
+
+        self.change(change)
+        text = words_of(panel(self.page(), "Jobs: funnel and live applications"))
+        self.assertEqual(text.count("includes resume to recruiter"), 1)
 
     def test_the_word_signed_is_not_on_the_page(self):
         self.assertNotRegex(words_of(self.page()), r"(?i)\bsigned\b")
