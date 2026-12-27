@@ -6,6 +6,17 @@ the person who ran it.
 
 A string holding a hidden character prints as a dash (contract.withhold), and one
 line on stderr then says how many places in the model hold one; the exit is 0.
+
+A version 2 export also prints "counts" (the sender's block) and "faults", the
+lines the plain read prints, each repeated on stderr; a fault does not change the exit.
+An id the applications index does not have prints as "not in the index", and with no
+index listed every id prints as "not checked".
+
+Exits 0, or 2 with one "refused:" line and no output. 2 covers an argument, the variable,
+the manifest and the folder; an export feed that is absent, doubled, refused or missing; a
+deadline or steps feed that is doubled, refused or missing; a freshness stamp that does not
+read; and an applications index the manifest lists that is refused or missing. A refused
+trail, or a row of no known kind, does not change the exit here; the plain read reports those.
 """
 
 import json
@@ -56,9 +67,20 @@ def main(argv):
             index = next((e for e in entries if e.schema == INDEX_SCHEMA), None)
             index_rows = index.rows if index is not None and index.state == "ok" else None
             model["application_steps"] = [view for view, _ in applications_view(steps[0].rows[0], index_rows)]
+        # Last, so that an export, deadline or steps refusal keeps its own line. An index the manifest
+        # does not list is not a refusal; one it lists and that was not read is, as in the plain read.
+        for e in entries:
+            if e.schema == INDEX_SCHEMA and e.state != "ok":
+                raise Refusal(e.reason, e.rule)
     except Refusal as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
+    if "counts" in model:  # version 2
+        from . import desk  # imported here: desk imports page, which imports loader
+        model["faults"] = desk.fault_lines(entries, model)
+        for line in model["faults"]:
+            print(f"fault: {line}", file=sys.stderr)
+        model = desk.hide_unmatched(model, entries)  # after the faults: the count is of the ids as sent
     held = count_withheld(model)
     if held:
         print(f"withheld: {held} values hold a character the Desk does not show", file=sys.stderr)

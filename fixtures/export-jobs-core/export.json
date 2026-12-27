@@ -213,8 +213,8 @@
     },
     "applied": {
       "count": 5,
-      "direct": 1,
-      "via_recruiter": 1
+      "direct": 0,
+      "via_recruiter": 5
     },
     "interviews": {
       "count": 1

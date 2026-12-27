@@ -17,7 +17,8 @@ import sys
 from pathlib import Path
 
 from .contract import _OPAQUE_ID, Refusal
-from .loader import ENV_VAR, EXPORT_SCHEMA, INDEX_SCHEMA, TRAIL_SCHEMA, VOCAB_SCHEMA, export_dir, read_export
+from .loader import (ENV_VAR, EXPORT_SCHEMA, INDEX_SCHEMA, TRAIL_SCHEMA, VOCAB_SCHEMA, export_dir, read_export,
+                     second_feeds, trails_by_row)
 from .steps import STEPS_SCHEMA
 from .words import stage_word
 
@@ -146,6 +147,10 @@ h4 { font-size: 14px; line-height: 21px; font-weight: 500; margin: 0 0 4px; }
   .hint { display: block; }
 }
 """
+# Version 2's two other step states. Apart from _CSS so that a version 1 page is unchanged.
+_CSS_V2 = """.mark.not_needed { color: var(--subtle); border-style: dotted; }
+.mark.unknown { color: var(--stale); border-style: dashed; }
+"""
 
 
 def e(value):
@@ -159,9 +164,12 @@ def isolate(value):
 
 
 def _app_id(entry):
-    """The manifest's application_id, shown only when it is id-shaped and in the index."""
+    """The manifest's application_id, shown only when it is id-shaped and in the index.
+
+    Version 1 also shows it when no index was read; version 2 does not (Entry.unchecked).
+    """
     value = entry.application_id
-    if not (value and _OPAQUE_ID.fullmatch(value)):
+    if entry.unchecked or not (value and _OPAQUE_ID.fullmatch(value)):
         return _NOT_SHOWN
     return _NOT_IN_INDEX if entry.orphan else value
 
@@ -407,11 +415,14 @@ def _trail_panel(entry, selected, now):
     return _panel(title, src, table + "\n" + note)
 
 
-def _extra_refusals(entries, selected_id, now_text):
-    """(entry, panel) for a refused trail feed that is not the selected application's (an orphan, say)."""
+def _extra_refusals(entries, selected_id, now_text, own=None):
+    """(entry, panel) for a refused trail feed that is not the selected application's (an orphan, say).
+
+    own is the selected row's trail, which in version 2 may name its role and not its id.
+    """
     panels = []
     for entry in entries:
-        if entry.schema != TRAIL_SCHEMA or entry.state != "refused" or entry.application_id == selected_id:
+        if entry.schema != TRAIL_SCHEMA or entry.state != "refused" or entry.application_id == selected_id or entry is own:
             continue
         who = f": {e(_app_id(entry))}" if entry.application_id else ""
         body = _refused_body(entry.rule) + '\n<p class="quiet">The other feeds still show. Fix the export and render again.</p>'
@@ -419,11 +430,11 @@ def _extra_refusals(entries, selected_id, now_text):
     return panels
 
 
-def _page(inner):
+def _page(inner, more_css=""):
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
-        f"<title>Career Desk</title>\n<style>{_CSS}</style>\n</head>\n<body>\n<main>\n{inner}\n</main>\n</body>\n</html>\n"
+        f"<title>Career Desk</title>\n<style>{_CSS}{more_css}</style>\n</head>\n<body>\n<main>\n{inner}\n</main>\n</body>\n</html>\n"
     )
 
 
@@ -436,10 +447,12 @@ def _empty_page(note):
     )
 
 
-def build_page(env=None, schema_dir=None, now=None, select=None, lacking=None):
+def build_page(env=None, schema_dir=None, now=None, select=None, incomplete=None):
     """Return (html text, export root). Raises Refusal for the variable, an unlisted item or --select.
 
-    lacking, when a list, gets the refusal line of each export feed that lacks a required key.
+    incomplete, when a list, gets the refusal line of each fault that the page is still written
+    with but that must not exit 0: a refused or missing manifest, an export feed that lacks a
+    required key, or a second export or deadline feed.
     """
     now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None) if now is None else now
     now_text = _local_text(now)
@@ -448,13 +461,16 @@ def build_page(env=None, schema_dir=None, now=None, select=None, lacking=None):
     except Refusal as err:
         if err.rule in ("variable", "unlisted"):  # no page at all; one already in --out stays as it is
             raise
+        if incomplete is not None:  # the empty page is written; the plain read and dump exit 2 on this line
+            incomplete.append(str(err))
         if err.rule == "manifest missing":
             return _empty_page(""), export_dir(env)
         return _empty_page(f' The manifest was refused, rule <span class="mono">{e(err.rule)}</span>.'), export_dir(env)
     if not entries:
         return _empty_page(""), root
-    if lacking is not None:
-        lacking.extend(x.reason for x in entries if x.lacks_key)
+    if incomplete is not None:
+        incomplete.extend(x.reason for x in entries if x.lacks_key)
+        incomplete.extend(str(err) for err in second_feeds(entries))
     _apply_freshness(entries)
     _refuse_unchecked_words(entries)
     from . import desk  # imported here: desk imports this module's helpers
@@ -465,6 +481,7 @@ def build_page(env=None, schema_dir=None, now=None, select=None, lacking=None):
         return desk.mark(panel_html, own, (INDEX_SCHEMA, TRAIL_SCHEMA), now)
 
     model = desk.read_model(entries)  # first: it refuses a feed whose view cannot be built
+    second = any(x.version == 2 for x in entries)
     index = next((x for x in entries if x.schema == INDEX_SCHEMA), None)
     read_n = sum(x.state == "ok" for x in entries)  # a missing feed is neither read nor refused
     refused_n = sum(x.state == "refused" for x in entries)
@@ -488,23 +505,32 @@ def build_page(env=None, schema_dir=None, now=None, select=None, lacking=None):
         parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files. Not shown.",
                                        '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>')))
     else:
-        ids = {row["id"] for row in index.rows}
-        trail_by_app = {x.application_id: x for x in entries
-                        if x.schema == TRAIL_SCHEMA and x.application_id in ids}
+        trail_by_app = trails_by_row(entries, index.rows)
         selected = _pick(index.rows, trail_by_app, select)
-        export_ids = {a.get("application_id") for a in model["applications"]} if model is not None else set()
+        export_ids = {ident for ident, _ in desk.export_rows(index.rows, model)} if model is not None else set()
         parts.append(apps_mark(_apps_panel(index, trail_by_app, selected, now, desk.next_steps(index.rows, model), export_ids)))
         if selected is None:
             parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files.", '<p class="quiet">No application rows, so no trail is shown.</p>')))
         else:
             own = trail_by_app.get(selected["id"])
             parts.append(trail_mark(_trail_panel(own, selected, now), own))
-        parts.extend(trail_mark(html_, x) for x, html_ in _extra_refusals(entries, selected["id"] if selected else None, now_text))
+        own = trail_by_app.get(selected["id"]) if selected else None
+        parts.extend(trail_mark(html_, x) for x, html_ in _extra_refusals(entries, selected["id"] if selected else None, now_text, own))
     from .jobs_page import jobs_panels  # imported here: jobs_page imports this module's helpers
     jobs = jobs_panels(entries, now)
-    parts.extend(desk.mark(x, entries, (EXPORT_SCHEMA, VOCAB_SCHEMA, DEADLINE_SCHEMA) if "<h3>Jobs: deadline</h3>" in x
-                           else (EXPORT_SCHEMA, VOCAB_SCHEMA), now)
-                 for x in jobs)
+
+    def jobs_mark(panel_html):
+        """Every Jobs panel draws the export and its vocab; two also draw a second feed."""
+        schemas = (EXPORT_SCHEMA, VOCAB_SCHEMA)
+        if "<h3>Jobs: deadline</h3>" in panel_html:
+            schemas += (DEADLINE_SCHEMA,)
+        if "<h3>Jobs: funnel and live applications</h3>" in panel_html:  # an id the index lacks is said from it
+            schemas += (INDEX_SCHEMA,)
+        elif second and "<h3>Jobs: unsent applications</h3>" in panel_html:  # version 2: there too
+            schemas += (INDEX_SCHEMA,)
+        return desk.mark(panel_html, entries, schemas, now)
+
+    parts.extend(jobs_mark(x) for x in jobs)
     from .steps_page import steps_panel  # imported here: steps_page imports this module's helpers
     # A card's company and role are the index's, so the index marks a panel that draws cards.
     feeds = [x for x in entries if x.schema == STEPS_SCHEMA]
@@ -514,12 +540,13 @@ def build_page(env=None, schema_dir=None, now=None, select=None, lacking=None):
     top = "\n".join(x for x in (desk.warning(entries, now), desk.faults(model)) if x)
     parts.insert(0, desk.due(entries, model, now))
     parts.append(desk.sources(entries, model, now, _feeds_panel(entries, now)))
-    return _page(head + ("\n" + top if top else "") + '\n<div class="stack">\n' + "\n".join(parts) + "\n</div>"), root
+    body = head + ("\n" + top if top else "") + '\n<div class="stack">\n' + "\n".join(parts) + "\n</div>"
+    return _page(body, _CSS_V2 if second else ""), root
 
 
-def render(out, env=None, schema_dir=None, now=None, select=None, lacking=None):
+def render(out, env=None, schema_dir=None, now=None, select=None, incomplete=None):
     """Write <out>/index.html and nothing else. Returns the file's path."""
-    text, root = build_page(env, schema_dir, now, select, lacking)
+    text, root = build_page(env, schema_dir, now, select, incomplete)
     out = Path(out).resolve()
     if out == root or root in out.parents:
         raise Refusal("--out is inside the export folder; the Desk never writes there. Name another folder.", "out")
@@ -550,18 +577,27 @@ def _replace_file(target, text):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="python3 -m career_desk render", allow_abbrev=False,
-                                     description=f"Write one static index.html from the export named by {ENV_VAR}.")
+                                     description=f"Write one static index.html from the export named by {ENV_VAR}, "
+                                                 "contract version 1 or 2 (the manifest says which). A version 2 page "
+                                                 "also states rows that match no application and counts that do not "
+                                                 "add up; neither changes the exit. A refused feed is shown on the "
+                                                 "page and does not by itself change the exit. "
+                                                 "Exits 2, with a page that says what it can, when the manifest is "
+                                                 "refused or missing or the export is incomplete (a required export "
+                                                 "key missing, or two export or deadline feeds). Exits 2 with no page "
+                                                 "when the variable, the export folder's contents, --out or --select "
+                                                 "is refused.")
     parser.add_argument("--out", required=True, help="folder to write index.html into (created if missing, one level)")
     parser.add_argument("--select", default=None, help="application id to show the trail for (default: the first with a trail)")
     args = parser.parse_args(argv)
-    lacking = []
+    incomplete = []
     try:
-        target = render(args.out, select=args.select, lacking=lacking)
+        target = render(args.out, select=args.select, incomplete=incomplete)
     except Refusal as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
     print(f"wrote {target}")
-    if lacking:  # the page is written and shows the refusal; the exit says the export is incomplete
-        print(f"refused: {lacking[0]}", file=sys.stderr)
+    if incomplete:  # the page is written; the exit says the export is refused or incomplete
+        print(f"refused: {incomplete[0]}", file=sys.stderr)
         return 2
     return 0

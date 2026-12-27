@@ -207,9 +207,10 @@ class TestCards(StepsCase):
                 self.assertEqual(re.findall(r"<h4>(.*?)</h4>", panel), ["Application 1", "Application 2", "Application 3"])
                 self.assertNotIn("not in the index", panel)
                 self.assertIn("No applications index was read", panel)
-                run = self.cli("dump")
-                self.assertEqual(run.returncode, 0, run.stderr)
-                self.assertEqual([r["in_index"] for r in json.loads(run.stdout)["application_steps"]], [None] * 3)
+                if label == "no entry":  # a listed index that was not read refuses dump (TestStates)
+                    run = self.cli("dump")
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    self.assertEqual([r["in_index"] for r in json.loads(run.stdout)["application_steps"]], [None] * 3)
 
     def test_an_index_that_was_read_and_is_empty_says_not_in_the_index(self):
         path = self.export / "applications-index.csv"
@@ -285,6 +286,19 @@ class TestStates(StepsCase):
         run = self.cli("dump")
         self.assertEqual((run.returncode, run.stdout), (2, ""))
         self.assertIn("more than one steps feed", run.stderr)
+
+    def test_dump_refuses_an_index_that_is_listed_and_not_read(self):
+        path = self.export / "applications-index.csv"
+        shipped = path.read_text(encoding="utf-8")
+        self.assertEqual(self.cli("dump").returncode, 0)  # control
+        for label, spoil, line in (
+                ("refused", lambda: path.write_text(shipped.replace("2099-03-01", "soon"), encoding="utf-8"),
+                 "refused: applications-index: line 2: date\n"),
+                ("file gone", path.unlink, "refused: applications-index: file missing\n")):
+            with self.subTest(label):
+                spoil()
+                run = self.cli("dump")
+                self.assertEqual((run.returncode, run.stdout, run.stderr), (2, "", line))
 
     def test_missing_file(self):
         (self.export / "application-steps.json").unlink()

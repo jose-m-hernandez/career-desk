@@ -374,6 +374,24 @@ class TestRender(ExportCase):
         self.assertEqual(before, after)
         self.assertIn("Career Desk", (out / "index.html").read_text(encoding="utf-8"))
 
+    def test_a_refused_manifest_gets_its_empty_page_and_exit_2(self):
+        out = self.tmp / "out"
+        manifest = self.export / "manifest.json"
+        doc = json.loads(manifest.read_text(encoding="utf-8"))
+        cases = (
+            ("unknown version", lambda: manifest.write_text(json.dumps(dict(doc, schema_version=3)), encoding="utf-8"),
+             "manifest.json has a schema_version the Desk does not know; ask for a fresh export",
+             'rule <span class="mono">schema_version</span>'),
+            ("missing", manifest.unlink,
+             "manifest.json is missing from the export; ask the sender for a fresh export", "No feed found"),
+        )
+        for label, spoil, line, shown in cases:
+            with self.subTest(label):
+                spoil()
+                run = self.run_cli("--out", str(out))
+                self.assertEqual((run.returncode, run.stderr), (2, f"refused: {line}\n"))
+                self.assertIn(shown, (out / "index.html").read_text(encoding="utf-8"))
+
     def test_out_inside_the_export_is_refused(self):
         run = self.run_cli("--out", str(self.export / "sub"))
         self.assertEqual(run.returncode, 2)

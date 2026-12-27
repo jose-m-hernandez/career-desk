@@ -21,7 +21,7 @@ from unittest import mock
 import support
 from support import ROOT
 
-from career_desk.jobs_page import _local_interview
+from career_desk.jobs_page import DASH, _local_interview
 from career_desk.loader import ENV_VAR
 from career_desk.page import build_page, render
 
@@ -721,6 +721,34 @@ class TestPinnedInterviewZone(unittest.TestCase):
     def test_a_pacific_time_is_converted_to_the_machine_zone(self):
         self.assertEqual(_local_interview("2099-01-15", "09:00"), ("2099-01-15", "12:00 EST"))
         self.assertEqual(_local_interview("2099-07-15", "22:30"), ("2099-07-16", "01:30 EDT"))
+
+
+class TestNullWorkingTarget(JobsPageCase):
+    """A null working target (DEV-20261221-22): its three cells show the dash, the page still renders."""
+
+    def edit_deadline(self, **changes):
+        path = self.export / "deadline.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc.update(changes)
+        path.write_text(json.dumps(doc), encoding="utf-8")
+
+    def cell(self, text, label):
+        found = re.search(r'<td class="nw">%s</td><td[^>]*>([^<]*)</td>' % re.escape(label), text)
+        self.assertIsNotNone(found, label)
+        return found.group(1)
+
+    def test_a_null_working_target_shows_three_dashes(self):
+        self.edit_deadline(working_target=None, working_target_kind="", working_target_meaning="")
+        text = self.page()
+        self.assertEqual(self.cell(text, "Target offer date"), DASH)
+        self.assertEqual(self.cell(text, "Target kind"), DASH)
+        self.assertEqual(self.cell(text, "Target meaning"), DASH)
+        self.assertNotIn('data-key="deadline.target_date"', text)
+        self.assertEqual(self.cell(text, "Deadline date"), "2099-01-15")
+
+    def test_a_dated_working_target_still_shows_its_date(self):
+        self.edit_deadline(working_target="2099-01-20", working_target_kind="", working_target_meaning="")
+        self.assertEqual(keys_of(self.page()).keys["deadline.target_date"], "2099-01-20")
 
 
 if __name__ == "__main__":

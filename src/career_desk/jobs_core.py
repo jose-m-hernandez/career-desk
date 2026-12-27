@@ -11,6 +11,9 @@ Ages are calendar days counted from the export's own generated_at, never the run
 A refusal names a rule and never a value from the document.
 
 A string holding a hidden character leaves build() as contract.Withheld.
+
+A version 2 export (schema_version 2) also gives each next action's writer and date
+and a counts block, which the model carries as the sender computed it.
 """
 
 import datetime
@@ -18,7 +21,7 @@ import re
 
 from .contract import Refusal, withhold
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSIONS = (1, 2)
 BUCKETS = ["live", "bench", "watchlist", "closed"]
 # pipeline_state of a role with no application -> bucket. Display logic: the Desk's, not a vocabulary.
 STATE_BUCKET = {
@@ -49,7 +52,7 @@ APPLICATION_FIELDS = (
     "application_id role_id sent_at first_stage channel channel_kind channel_group recruiter counts_as_application "
     "latest_stage latest_stage_at bucket resume_version_id evidence_tier reached_stage closed_as employer_canonical "
     "title_canonical pipeline_state priority next_action next_action_date last_changed req_id_or_url first_sighted "
-    "last_sighted sighting_count next_actor next_actor_source"
+    "last_sighted sighting_count next_actor next_actor_source next_action_written"
 )
 FUNNEL_FIELDS = {
     "discovered": "count since note",
@@ -191,8 +194,11 @@ def _opt_count(node):
     return c if _is_int(c) and c >= 0 else None
 
 
-def build_rail(apps, roles, funnel):
-    """The six-column rail. Counts from Applied rightward are the export's funnel, never recomputed."""
+def build_rail(apps, roles, funnel, other=None):
+    """The six-column rail. Counts from Applied rightward are the export's funnel, never recomputed.
+
+    other is version 2's counts.applied.other, shown beside direct and via recruiter.
+    """
     def num(path, key):
         node = funnel.get(key)
         _need(_opt_count(node) is not None, "funnel count", f"the funnel has no non-negative whole number at {path}")
@@ -275,6 +281,8 @@ def build_rail(apps, roles, funnel):
         ]
     applied = {"key": "applied", "label": "Applied", "unit": "applications", "count": applied_n,
                "direct": applied_node.get("direct"), "via_recruiter": applied_node.get("via_recruiter"), "exits": applied_exits}
+    if other is not None:
+        applied["other"] = other
     if by_reach:
         interviewed = {"key": "interviewed", "label": "Interviewed", "unit": "interviews", "count": interviews,
                        "exits": closed_exits("interviewed", False),
@@ -333,6 +341,8 @@ def build_jobs_funnel(doc, apps):
                "company": a.get("employer_canonical"), "role": a.get("title_canonical"),
                "next_action": a.get("next_action"), "next_action_date": a.get("next_action_date"),
                "evidence_tier": a.get("evidence_tier"), "next_actor": a["next_actor"], "next_actor_source": a["next_actor_source"]}
+        if "next_action_written" in a:  # version 2
+            row["next_action_written"] = a["next_action_written"]
         # absent stays absent for these fields; channel and evidence_tier are null
         for key in ("application_id", "role_id", "stage", "last_event", "company", "role", "next_action", "next_action_date"):
             src = {"stage": "latest_stage", "last_event": "latest_stage", "company": "employer_canonical", "role": "title_canonical"}.get(key, key)
@@ -371,7 +381,10 @@ def build_jobs_funnel(doc, apps):
 def build(doc, now):
     """The view model for one export document, with the clock given as epoch seconds."""
     _need(isinstance(doc, dict), "missing key", "the export is not an object")
-    _need(_is_int(doc.get("schema_version")) and doc["schema_version"] == SCHEMA_VERSION, "schema_version", "the export is not schema_version 1")
+    _need(_is_int(doc.get("schema_version")) and doc["schema_version"] in SCHEMA_VERSIONS, "schema_version", "the export is not schema_version 1 or 2")
+    version = doc["schema_version"]
+    counts = doc.get("counts") if version == 2 else None
+    _need(version == 1 or isinstance(counts, dict), "missing key", 'the export is missing "counts"')
     for k in ("stage_buckets", "applications", "roles_without_application", "funnel"):
         _need(doc.get(k) is not None, "missing key", f'the export is missing "{k}"')
     _need(isinstance(doc["applications"], list) and isinstance(doc["roles_without_application"], list), "missing key", "applications or roles_without_application is not a list")
@@ -444,20 +457,28 @@ def build(doc, now):
 
     as_of = _newest_record_day(apps, roles_no_app, doc, now)
     blocked_n = len([x for x in buckets["live"] if x["constraints"]])
-    run_day = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%d")
+    # view_model's clock is the export's generated_at, so this is the day the export was made and
+    # the note says that. A caller of build() that passes another clock would have to reword it.
+    generated_day = datetime.datetime.fromtimestamp(now, datetime.timezone.utc).strftime("%Y-%m-%d")
     since = doc.get("since") or SINCE
     summary = {"total": total, "live": len(buckets["live"]), "bench": len(buckets["bench"]), "applications": counted}
     summary["note"] = (
-        f"Generated from the export since {since} (schema v{SCHEMA_VERSION}). "
-        f"lastUpdated is the newest dated record in the export ({as_of}); the view ran {run_day}. "
+        f"Generated from the export since {since} (schema v{version}). "
+        f"lastUpdated is the newest dated record in the export ({as_of}); the export was generated {generated_day}. "
         f"Live includes {blocked_n} role(s) marked Currently ineligible (not applicable as-is)."
     )
-    rail = build_rail(apps, roles_no_app, funnel)
+    other = None
+    if counts is not None:
+        _need(isinstance(counts.get("applied"), dict), "scalar field", "counts.applied is not an object")
+        other = counts["applied"].get("other")
+    rail = build_rail(apps, roles_no_app, funnel, other)
     jobs_funnel = build_jobs_funnel(doc, apps)
     from .panels import build_panels  # panels imports this module: import at call time
 
     model = {"buckets": buckets, "summary": summary, "lastUpdated": as_of, "funnel": funnel, "applications": apps, "rail": rail, "jobs_funnel": jobs_funnel}
     model.update(build_panels(doc))
+    if counts is not None:  # the sender's figures, as given
+        model["counts"] = counts
     # Last, so that everything above ran on the raw words: a withheld value drops no row and raises nothing.
     return withhold(model)
 

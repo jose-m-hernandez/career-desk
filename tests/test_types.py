@@ -12,7 +12,7 @@ import unittest
 import support
 from support import ExportCase
 
-from career_desk.contract import CSV_TYPES, Refusal, check_column_types, check_csv
+from career_desk.contract import CSV_TYPES, Refusal, check_column_types, check_csv, check_json
 from career_desk.loader import ENV_VAR, load_export, read_export
 from career_desk.page import build_page
 
@@ -136,9 +136,36 @@ class TestTypes(unittest.TestCase):
     def test_the_shipped_csv_schemas_hold_listed_types_only(self):
         schemas = [json.loads(p.read_text(encoding="utf-8")) for p in support.SCHEMA_DIR.glob("*.schema.json")]
         csv_schemas = [s for s in schemas if s["format"] == "csv"]
-        self.assertEqual(sorted(s["id"] for s in csv_schemas), ["applications-index", "trail"])
+        # the index has a second file, its version 2 shape
+        self.assertEqual(sorted(s["id"] for s in csv_schemas), ["applications-index", "applications-index", "trail"])
         for schema in csv_schemas:
             check_column_types(schema, schema["id"])
+
+
+class TestJsonNullTypes(unittest.TestCase):
+    """The two JSON-only types that take null (DEV-20261221-22): one test each, control first."""
+
+    def one_key(self, kind, value):
+        return check_json(json.dumps({"v": value}), {"keys": [{"name": "v", "type": kind}]}, "f")
+
+    def test_date_or_null_takes_null_or_a_date(self):
+        self.assertEqual(self.one_key("date_or_null", "2099-03-01"), [{"v": "2099-03-01"}])  # control
+        self.assertEqual(self.one_key("date_or_null", None), [{"v": None}])
+        for bad in (5, True, []):
+            with self.subTest(bad=bad), self.assertRaises(Refusal) as ctx:
+                self.one_key("date_or_null", bad)
+            self.assertEqual(ctx.exception.rule, "type")
+        with self.assertRaises(Refusal) as ctx:
+            self.one_key("date_or_null", "2099-02-30")
+        self.assertEqual(ctx.exception.rule, "date")
+
+    def test_str_or_null_takes_null_or_a_string(self):
+        self.assertEqual(self.one_key("str_or_null", "Example"), [{"v": "Example"}])  # control
+        self.assertEqual(self.one_key("str_or_null", None), [{"v": None}])
+        for bad in (5, True, [], {}):
+            with self.subTest(bad=bad), self.assertRaises(Refusal) as ctx:
+                self.one_key("str_or_null", bad)
+            self.assertEqual(ctx.exception.rule, "type")
 
 
 class TestExport(ExportCase):
@@ -318,8 +345,9 @@ class TestNoLeak(ExportCase):
         self.assertEqual((load.returncode, load.stdout, load.stderr), (2, "", f"refused: {feed}: {message}\n"))
         self.assertEqual((render.returncode, render.stderr), (0, ""))
         self.assertIn(f'rule <span class="mono">{rule}</span>', page)
-        # dump reads no cell of either CSV feed into its output
-        self.assertEqual((dump.returncode, dump.stderr), (0, ""))
+        # dump reads no cell of either CSV feed into its output; a refused index stops it, a trail does not
+        said = f"refused: {feed}: {message}\n" if feed == "applications-index" else ""
+        self.assertEqual((dump.returncode, dump.stderr), (2 if said else 0, said))
 
     def plant(self, name, row, column, value):
         path = self.export / name

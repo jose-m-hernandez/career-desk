@@ -1,4 +1,7 @@
-"""An export that lacks a required key: render and dump exit non-zero with one line naming the key and the file."""
+"""An incomplete export exits non-zero with one line naming what is wrong.
+
+A missing required key names the key and the file; a second export or deadline feed names the feed.
+"""
 
 import json
 import unittest
@@ -30,6 +33,41 @@ class TestMissingKey(support.ExportCase):
     def test_a_complete_export_exits_zero(self):
         for run in self.commands():
             self.assertEqual((run.returncode, run.stderr), (0, ""))
+
+    def test_a_missing_top_level_key(self):
+        path = self.export / "export.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        del doc["roles_funnel"]
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        line = "refused: export: roles_funnel: missing key in export.json\n"
+        for command, run in zip(("render", "dump"), self.commands()):
+            with self.subTest(command=command):
+                self.assertEqual((run.returncode, run.stderr), (2, line))
+
+    def test_a_missing_top_level_key_behind_another_fault(self):
+        path = self.export / "export.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        del doc["roles_funnel"]
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        support.edit_row(self.export, 0, freshness="")  # row 0 is the export: refused before its keys are read
+        line = "refused: export: roles_funnel: missing key in export.json\n"
+        for command, run in zip(("read", "render", "dump"), (support.run_desk(self.export), *self.commands())):
+            with self.subTest(command=command):
+                self.assertEqual((run.returncode, run.stderr), (2, line))
+
+    def test_a_second_export_or_deadline_feed(self):
+        path = self.export / "manifest.json"
+        shipped = path.read_text(encoding="utf-8")
+        for schema in ("export", "deadline"):
+            data = json.loads(shipped)
+            row = next(r for r in data["feeds"] if r["schema"] == schema)
+            data["feeds"].append(dict(row, name="second"))
+            path.write_text(json.dumps(data), encoding="utf-8")
+            line = f"refused: the manifest names more than one {schema} feed; ask for a fresh export\n"
+            for command, args in (("read", ()), ("render", ("render", "--out", str(self.tmp / "out")))):
+                with self.subTest(schema=schema, command=command):
+                    run = support.run_desk(self.export, *args)
+                    self.assertEqual((run.returncode, run.stderr), (2, line))
 
     def test_applications_without_employer_canonical(self):
         self.lacks("applications", "employer_canonical")

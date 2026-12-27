@@ -1,0 +1,12 @@
+{
+  "schema_version": 2,
+  "feeds": [
+    {"name": "applications-index", "file": "applications-index.csv", "schema": "applications-index", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "export", "file": "export.json", "schema": "export", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "vocab", "file": "vocab.json", "schema": "vocab", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "application-steps", "file": "application-steps.json", "schema": "application-steps", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "deadline", "file": "deadline.json", "schema": "deadline", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "trail", "file": "trail-A0382.csv", "schema": "trail", "application_id": "A0382", "freshness": "2099-03-10T09:00:00Z"},
+    {"name": "trail-R2915", "file": "trail-R2915.csv", "schema": "trail", "role_id": "R2915", "freshness": "2099-03-10T09:00:00Z"}
+  ]
+}

@@ -1,0 +1,5 @@
+role_id,application_id,company,role,stage,last_change,link
+R4071,A4071,Acme Widgets,Widget Analyst,applied,2099-03-01,https://example.invalid/acme/1
+R0382,A0382,Globex Gadgets,Gadget Lead,technical,2099-03-05,https://example.invalid/globex/2
+R0382,A0383,Globex Gadgets,Gadget Lead,rejected,2099-02-20,https://example.invalid/globex/2
+R2915,,Initech Sprockets,Sprocket Planner,pursue,2099-03-07,https://example.invalid/initech/3

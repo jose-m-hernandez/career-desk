@@ -11,8 +11,9 @@ from .steps import STEPS_SCHEMA, applications_view
 
 TITLE = "Application steps"
 _WORDS = {"resume": "résumé", "letter": "letter"}
-_STATE_WORDS = {"done": "done", "left": "to do"}  # shown words; the feed keeps its own
-_SENT_STATE_WORDS = {"done": "done", "left": "not done"}  # a sent application's left step is gone, not to do
+# shown words; the feed keeps its own. not_needed and unknown are version 2's.
+_STATE_WORDS = {"done": "done", "left": "to do", "not_needed": "not needed", "unknown": "unknown"}
+_SENT_STATE_WORDS = dict(_STATE_WORDS, left="not done")  # a sent application's left step is gone, not to do
 
 
 def _quiet(text):
@@ -63,6 +64,12 @@ def _card(view, row):
     listed = f'<ul class="steps">\n{steps}\n</ul>\n' if view["steps"] else ""
     versions = "; ".join(_version(key, kind, one) for kind, one in view["versions"].items())
     on = f", {P.e(send['on'])}" if send["on"] else ""
+    if "of" in view:  # version 2: "N of M" leaves not needed out of M and says how many are unknown
+        unknown = f' · {_number(f"{key}.unknown", view["unknown"])} unknown' if view["unknown"] else ""
+        counted = f'{_number(f"{key}.done", view["done"])} of {_number(f"{key}.of", view["of"])} steps done{unknown}'
+        listed = f'<p class="quiet">{counted}</p>\n{listed}'
+        if sent:
+            on += f"; résumé version sent: {P.e(send['resume_version'])}"
     return (
         f'<div class="app">\n<h4>{_heading(view, row)}</h4>\n{listed.rstrip()}\n'
         f'<p class="quiet">Versions: {versions}</p>\n<p class="quiet">Send: {P.e(send["state"])}{on}</p>\n</div>'

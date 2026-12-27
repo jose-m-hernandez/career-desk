@@ -1,0 +1,47 @@
+{
+  "id": "export",
+  "format": "json",
+  "keys": [
+    {"name": "schema_version", "type": "int"},
+    {"name": "roles_funnel", "type": "list"},
+    {"name": "roles_funnel_note", "type": "str"},
+    {"name": "summary", "type": "dict"},
+    {"name": "offer_target", "type": "dict"},
+    {"name": "work_search", "type": "dict"},
+    {"name": "pinned_interviews", "type": "list"},
+    {"name": "pinned_interviews_note", "type": "str"},
+    {"name": "next_actor_note", "type": "str"},
+    {"name": "unsent_applications", "type": "list"},
+    {"name": "unsent_applications_note", "type": "str"},
+    {"name": "source", "type": "str"},
+    {"name": "since", "type": "str"},
+    {"name": "stage_buckets", "type": "dict"},
+    {"name": "applications", "type": "list"},
+    {"name": "roles_without_application", "type": "list"},
+    {"name": "interviews", "type": "list"},
+    {"name": "conversations", "type": "list"},
+    {"name": "generated_at", "type": "str"},
+    {"name": "funnel", "type": "dict"},
+    {"name": "display", "type": "dict"},
+    {"name": "counts", "type": "dict"}
+  ],
+  "extra_keys": false,
+  "typed_paths": [
+    {"path": "work_search.weeks[].week_log_rows", "type": "int"}
+  ],
+  "vocab_refs": [
+    {"path": "applications[].first_stage", "vocab": "STAGE_VOCAB"},
+    {"path": "applications[].latest_stage", "vocab": "STAGE_VOCAB"},
+    {"path": "applications[].reached_stage", "vocab": "STAGE_VOCAB"},
+    {"path": "display.roles[].stage", "vocab": "STAGE_VOCAB"},
+    {"path": "stage_buckets{}", "vocab": "STAGE_VOCAB"},
+    {"path": "funnel.reached.counts{}", "vocab": "STAGE_VOCAB"},
+    {"path": "applications[].pipeline_state", "vocab": "CLOSED_VOCAB"},
+    {"path": "roles_without_application[].pipeline_state", "vocab": "CLOSED_VOCAB"},
+    {"path": "display.roles[].pipeline_state", "vocab": "CLOSED_VOCAB"},
+    {"path": "applications[].closed_as", "vocab": "STAGE_VOCAB"},
+    {"path": "applications[].bucket", "values_of": "stage_buckets"}
+  ],
+  "description": "The export, contract version 2. As export.schema.json, plus the counts block; the other version 2 fields sit inside the lists, where the Desk's code checks them (intake.py). README.md lists every field.",
+  "require_version": 2
+}

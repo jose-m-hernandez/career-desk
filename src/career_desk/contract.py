@@ -114,7 +114,8 @@ def check_csv(text, schema, label):
 
     Checks: every schema column present, no extra column, and each cell has its
     column's type. Every type is closed (CSV_TYPES): "opaque_id" is unique in
-    the file; "corrects" is empty or the id of an EARLIER row; "enum" takes the
+    the file, "opaque_id_or_empty" too once filled, and "opaque_ref" is an id that
+    may repeat; "corrects" is empty or the id of an EARLIER row; "enum" takes the
     values its schema lists, and the Desk's code lists none.
     """
     wanted = [c["name"] for c in schema["columns"]]
@@ -152,10 +153,40 @@ def check_csv(text, schema, label):
             else:
                 _TYPED[kind](row[name], where, seen)
         for name, kind in types.items():
-            if kind == "opaque_id":
+            if kind in ("opaque_id", "opaque_id_or_empty"):
                 seen.add(row[name])
         rows.append(row)
     return rows
+
+
+def index_ids(rows):
+    """({application_id: row}, {role_id: [rows]}) for an applications index's rows.
+
+    A version 1 row has one id, which is an application id, and names no role.
+    """
+    apps, roles = {}, {}
+    for row in rows or []:
+        if "role_id" not in row:
+            apps[row["id"]] = row
+            continue
+        if row["application_id"]:
+            apps[row["application_id"]] = row
+        roles.setdefault(row["role_id"], []).append(row)
+    return apps, roles
+
+
+def index_row(ref, apps, roles):
+    """The index row a version 2 row refers to, or None when no row matches it.
+
+    ref fills application_id, role_id, or both; with both, the two must be one row's. A role
+    with several applications gives its first, which is enough to say the company and role.
+    """
+    ident = ref.get("application_id")
+    if ident:
+        row = apps.get(ident)
+        return row if row is not None and ref.get("role_id") in (None, "", row["role_id"]) else None
+    found = roles.get(ref.get("role_id"))
+    return found[0] if found else None
 
 
 _JSON_TYPES = {"int": int, "str": str, "list": list, "dict": dict}
@@ -187,6 +218,17 @@ def check_json(text, schema, label):
             if not isinstance(value, str):
                 _refuse(label, "type")
             _check_date(value, label)
+        elif kind == "date_or_null":
+            # JSON null is the one value a date slot may hold besides a date: no target is set yet.
+            # TODO(null-slots): only deadline.working_target uses it; widen the list with care.
+            if value is not None:
+                if not isinstance(value, str):
+                    _refuse(label, "type")
+                _check_date(value, label)
+        elif kind == "str_or_null":
+            # JSON null or a string, and nothing else: a number or a list is not a text slot.
+            if value is not None and not isinstance(value, str):
+                _refuse(label, "type")
         elif kind == "str_list":
             if not isinstance(value, list) or not value or not all(isinstance(v, str) for v in value):
                 _refuse(label, "type")
@@ -256,6 +298,17 @@ def _check_date(value, where):
 
 def _check_opaque_id(value, where, seen):
     if not _OPAQUE_ID.fullmatch(value) or value in seen:
+        _refuse(where, "id")
+
+
+def _check_opaque_id_or_empty(value, where, seen):
+    if value:
+        _check_opaque_id(value, where, seen)
+
+
+def _check_opaque_ref(value, where, seen):
+    # An id that rows may share (one role, several applications), so it is not tested against seen.
+    if not _OPAQUE_ID.fullmatch(value):
         _refuse(where, "id")
 
 
@@ -336,6 +389,8 @@ def _check_corrects(value, where, seen):
 
 _TYPED = {
     "opaque_id": _check_opaque_id,
+    "opaque_id_or_empty": _check_opaque_id_or_empty,
+    "opaque_ref": _check_opaque_ref,
     "utc": _check_utc,
     "sha256": _check_sha256,
     "name_label": _check_name_label,
