@@ -94,5 +94,83 @@ class TestMissingKey(support.ExportCase):
         self.lacks("roles_funnel", "stage")
 
 
+class TestNestedKeyBehindAnotherFault(support.ExportCase):
+    def setUp(self):
+        super().setUp()
+        support.use_fixture(self.export, "export-v2")
+
+    def spoil(self, change, long_text=None):
+        """change(doc) on export.json; long_text is then put in place of the string "LONG" as a bare number."""
+        path = self.export / "export.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        change(doc)
+        text = json.dumps(doc)
+        if long_text:
+            text = text.replace('"LONG"', long_text)
+        path.write_text(text, encoding="utf-8")
+
+    def refuses(self, path, entry=None):
+        number = "" if entry is None else f"entry {entry}: "
+        line = f"refused: export: {number}{path}: missing key in export.json\n"
+        out = self.tmp / "out"
+        for args in ((), ("render", "--out", str(out)), ("dump",)):
+            with self.subTest(args=args[:1]):
+                run = support.run_desk(self.export, *args)
+                self.assertEqual((run.returncode, run.stderr), (2, line))
+
+    def test_behind_a_bad_source(self):
+        def change(doc):
+            del doc["applications"][0]["next_action"]
+            doc["source"] = "unexpected"
+
+        self.spoil(change)
+        self.refuses("applications[].next_action", entry=1)
+
+    def test_behind_a_very_long_integer(self):
+        # Only a Python that limits the digits of an integer refuses the parse.
+        def change(doc):
+            del doc["applications"][0]["next_action"]
+            doc["funnel"]["discovered"]["count"] = "LONG"
+
+        # Put in as text: the same limit stops json.dumps writing an int this long.
+        self.spoil(change, long_text="9" * 5000)
+        self.refuses("applications[].next_action", entry=1)
+
+    def test_behind_a_wrong_type_elsewhere(self):
+        def change(doc):
+            del doc["work_search"]["weeks"][0]["week_end"]
+            doc["summary"] = []
+
+        self.spoil(change)
+        self.refuses("work_search.weeks[].week_end", entry=1)
+
+    def test_behind_a_bad_value_in_an_earlier_application(self):
+        def change(doc):
+            doc["applications"][0]["next_action_date"] = "soon"
+            del doc["applications"][1]["next_action"]
+
+        self.spoil(change)
+        self.refuses("applications[].next_action", entry=2)
+
+    def test_in_a_version_1_export(self):
+        support.use_fixture(self.export, "export-jobs-page")
+
+        def change(doc):
+            del doc["funnel"]["applied"]["direct"]
+            doc["source"] = "unexpected"
+
+        self.spoil(change)
+        self.refuses("funnel.applied.direct")
+
+    def test_a_bad_source_with_no_key_missing_keeps_its_line(self):
+        self.spoil(lambda doc: doc.update(source="unexpected"))
+        line = "refused: export: source: written empty\n"
+        out = self.tmp / "out"
+        for args, expected in (((), (2, line)), (("render", "--out", str(out)), (0, "")), (("dump",), (2, line))):
+            with self.subTest(args=args[:1]):
+                run = support.run_desk(self.export, *args)
+                self.assertEqual((run.returncode, run.stderr), expected)
+
+
 if __name__ == "__main__":
     unittest.main()

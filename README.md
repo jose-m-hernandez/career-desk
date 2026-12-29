@@ -60,7 +60,9 @@ names the rule. On the page it does not name the contents of any cell.
   that names someone shows it; when no application does, the page says so.
 - **Open applications first.** They are listed by next date, then those with no
   next step ("no next step" where the export's row for it is empty, "next step
-  not known" where the export has no row for it); closed ones fold under "Closed (N)". A stage is shown by a word;
+  not known" where the export has no row for it); a version 1 row that names who
+  acts and gives no action or date says "no next step · who acts: …" and is listed
+  with the undated steps; closed ones fold under "Closed (N)". A stage is shown by a word;
   a code the Desk has no word for shows as the code itself.
 - **Sources are at the foot.** The feed table folds under one "Sources" line. A
   feed the manifest lists that is stale, refused, missing or dated in the future

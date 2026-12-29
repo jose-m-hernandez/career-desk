@@ -183,10 +183,11 @@ def _load_schema(schema_id, schema_dir, label, version=1):
 
 
 def _name_missing_key(root, entry, schema_dir):
-    """Check an export feed already refused for something else for a missing top-level key.
+    """Check an export feed already refused for something else for a missing key, at any depth.
 
     render does not exit 0 on a missing key, so no other fault may hide one. The key
-    list is the export schema's whatever the row names, as the row may be what is wrong.
+    lists are the export's whatever the row names, as the row may be what is wrong: the
+    export schema's top-level keys first, then every object's (intake.check_keys).
     The entry is left as it is when the file cannot be read and parsed.
     """
     try:
@@ -200,12 +201,15 @@ def _name_missing_key(root, entry, schema_dir):
         return
     if not isinstance(doc, dict):
         return
-    key = next((k["name"] for k in keys if k["name"] not in doc), None)
-    if key is None:
-        return
-    entry.lacks_key = True
-    # The key is the schema's name for it, never a word from the feed.
-    entry.fail("refused", Refusal(f"{entry.label}: {key}: missing key in {entry.file}", "missing key"))
+    try:
+        key = next((k["name"] for k in keys if k["name"] not in doc), None)
+        if key is not None:
+            raise Refusal(f"{entry.label}: {key}: missing key", "missing key")
+        intake.check_keys(EXPORT_SCHEMA, doc, entry.label, entry.version)
+    except Refusal as err:
+        entry.lacks_key = True
+        # The line's key path is the Desk's own names for the keys, never a word from the feed.
+        entry.fail("refused", Refusal(f"{err} in {entry.file}", err.rule))
 
 
 def read_export(env=None, schema_dir=None):
