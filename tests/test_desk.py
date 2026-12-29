@@ -102,7 +102,9 @@ class TestDue(DeskCase):
         for due, expected in (("2099-03-15", [app, f"2099-03-15 · {WORK}"]),
                               ("2099-03-01", [f"Overdue · {WORK}", app]),
                               ("", [app, UNDATED_WORK]),
-                              ("Friday", [app, UNDATED_WORK])):
+                              ("Friday", [app, UNDATED_WORK]),
+                              ("2099-W11", [app, UNDATED_WORK]),  # newer Pythons read these two as days
+                              ("20990312", [app, UNDATED_WORK])):
             with self.subTest(due=due):
                 self.change(lambda d: d["work_search"].update(due=due))
                 self.assertEqual(self.rows(), expected)
@@ -185,8 +187,20 @@ class TestApplications(DeskCase):
                 self.assertEqual(RAW_CODE.findall(words_of(self.page()).replace("marked to pursue", "")), [])
 
     def next_cells(self):
-        row = '<td class="mono">(A[0-9]+)</td><td>.*?</td><td>.*?</td><td[^>]*>(.*?)</td>'
+        row = '<td class="mono">([AR][0-9]+)</td><td>.*?</td><td>.*?</td><td[^>]*>(.*?)</td>'
         return dict(re.findall(row, panel(self.page(), "Applications")))
+
+    def test_of_two_unsent_rows_for_one_role_the_earlier_date_is_shown(self):
+        support.use_fixture(self.export, "export-v2")
+        for dates in (("2099-03-13", "2099-03-25"), ("2099-03-25", "2099-03-13")):
+            with self.subTest(dates=dates):
+                def two(doc, dates=dates):
+                    base = doc["unsent_applications"][0]
+                    doc["unsent_applications"] = [dict(base, next_action_date=date) for date in dates]
+                    doc["counts"]["not_sent"] = 2
+
+                self.change(two)
+                self.assertTrue(self.next_cells()["R2915"].startswith("2099-03-13 · "), self.next_cells()["R2915"])
 
     def test_an_unsent_application_the_export_has_no_row_for_is_not_known(self):
         self.assertEqual(self.next_cells()["A2915"], "next step not known")  # Initech
@@ -199,6 +213,26 @@ class TestApplications(DeskCase):
         self.change(lambda d: d["applications"][0].update(next_action="", next_action_date=""))
         cells = self.next_cells()
         self.assertEqual((cells["A4071"], cells["A2915"]), ("no next step", "next step not known"))
+
+    def test_a_version_1_row_that_only_names_who_acts_says_so_among_the_undated(self):
+        self.index([("A1000", "applied"), ("A1001", "applied")])
+
+        def change(doc, actor):
+            set_apps(doc, ["", ""])
+            for app in doc["applications"]:
+                app["next_action"] = ""
+            doc["applications"][1]["next_actor"] = actor
+
+        def order():
+            return re.findall(r'<td class="mono">(A\d+)</td>', panel(self.page(), "Applications"))
+
+        self.change(lambda d: change(d, "you"))
+        cells = self.next_cells()
+        self.assertEqual((cells["A1000"], cells["A1001"]), ("no next step", "no next step · who acts: you"))
+        self.assertEqual(order(), ["A1001", "A1000"])
+        self.change(lambda d: change(d, ""))  # control: nobody named
+        self.assertEqual(self.next_cells()["A1001"], "no next step")
+        self.assertEqual(order(), ["A1000", "A1001"])
 
     def test_a_code_with_no_word_shows_the_code_itself(self):
         self.change(lambda d: d["applications"][0].update(latest_stage="some_new_code"))

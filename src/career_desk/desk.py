@@ -9,7 +9,7 @@ A version 2 model is known by its counts block, a version 2 export by its entrie
 import datetime
 
 from . import page as P
-from .contract import _OPAQUE_ID, Refusal, index_ids, index_row
+from .contract import _DATE, _OPAQUE_ID, Refusal, index_ids, index_row
 from .deadline import build_deadline
 from .jobs_core import view_model
 from .jobs_page import _Cells
@@ -296,9 +296,16 @@ def faults(model):
 # ---- due ----
 
 def _day(value):
+    """The day a plain YYYY-MM-DD string names, else None.
+
+    The shape is tested first because newer Pythons' fromisoformat also reads week and compact
+    forms, and the page must not differ by which Python renders it.
+    """
+    if not isinstance(value, str) or not _DATE.fullmatch(value):
+        return None
     try:
         return datetime.date.fromisoformat(value)
-    except (TypeError, ValueError):
+    except ValueError:
         return None
 
 
@@ -432,8 +439,17 @@ def due(entries, model, now):
 # ---- applications order ----
 
 def next_steps(rows, model):
-    """{index id: (sort key, cell html)}. A row the export says nothing about has no entry."""
-    out = {}
+    """{index id: (sort key, cell html)}. A row the export says nothing about has no entry.
+
+    Several export rows can match one index row (two unsent applications for one role, say): it
+    keeps the smallest sort key, so the earliest date, a dated step over an undated one, and on
+    a tie the first in file order.
+
+    A version 1 row may name who acts and give no step: its cell says so, or nothing on the page
+    would, and any real step for the same index row replaces it. It sorts with the undated steps.
+    Version 2 names someone on every row, so there the name alone says nothing.
+    """
+    out = {}  # {index id: ((no real step, sort key), cell)}
     if model is None:
         return out
     cells = _Cells()
@@ -443,5 +459,13 @@ def next_steps(rows, model):
         if date or action:
             day = _day(date)
             word = day.isoformat() if day else "no date"
-            out[ident] = ((day is None, day or datetime.date.max), f"{word} · {cells.text(action)}{_who(app, second)}")
-    return out
+            rank = (False, (day is None, day or datetime.date.max))
+            cell = f"{word} · {cells.text(action)}{_who(app, second)}"
+        elif not second and app.get("next_actor"):
+            rank = (True, (True, datetime.date.max))
+            cell = f"no next step{_who(app, second)}"
+        else:
+            continue
+        if ident not in out or rank < out[ident][0]:
+            out[ident] = (rank, cell)
+    return {ident: (rank[1], cell) for ident, (rank, cell) in out.items()}

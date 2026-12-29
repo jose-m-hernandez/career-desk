@@ -93,6 +93,16 @@ def check_feed(schema_id, doc, label, version=1):
     rows[schema_id](doc, "", (label, None))
 
 
+def check_keys(schema_id, doc, label, version=1):
+    """Raise Refusal for the first required key the document lacks at any depth, and for nothing else.
+
+    For a feed already refused (loader._name_missing_key): every type, value and extra key is
+    passed over, so that no other fault hides a missing key. The line is check_feed's own.
+    """
+    rows = _ROWS_V2 if version == 2 and schema_id in _ROWS_V2 else _ROWS
+    _keys(rows[schema_id], doc, "", (label, None))
+
+
 def check_index(rows, label):
     """The rules of a version 2 applications index that run across its rows.
 
@@ -115,7 +125,15 @@ def _need(ok, where, path, rule):
         raise Refusal(f"{label}{number}: {path or 'top level'}: {rule}", rule)
 
 
-# Every check is called as check(value, path, where).
+# Every check is called as check(value, path, where). A check that holds other checks also has
+# check.keys, called the same way, which looks only for missing keys (check_keys).
+# TODO(containers): a new kind of check that holds other checks needs its own .keys, or a key
+# missing inside it goes unnamed when the feed has another fault.
+def _keys(check, value, path, where):
+    if hasattr(check, "keys"):
+        check.keys(value, path, where)
+
+
 def _leaf(rule, ok):
     def check(value, path, where):
         _need(ok(value), where, path, rule)
@@ -135,6 +153,18 @@ def _obj(fields, optional=(), then=None):
                 _need(name in optional, where, sub, "missing key")
         if then:
             then(value, path, where)
+
+    def keys(value, path, where):
+        if not isinstance(value, dict):
+            return
+        for name, inner in fields.items():
+            sub = f"{path}.{name}" if path else name
+            if name in value:
+                _keys(inner, value[name], sub, where)
+            else:
+                _need(name in optional, where, sub, "missing key")
+
+    check.keys = keys
     return check
 
 
@@ -149,6 +179,14 @@ def _list(inner, unique=None, rule="repeated id", filled=False):
             if unique:
                 _need(item[unique] not in seen, at, f"{path}[].{unique}", rule)
                 seen.add(item[unique])
+
+    def keys(value, path, where):
+        if not isinstance(value, list):
+            return
+        for number, item in enumerate(value, start=1):
+            _keys(inner, item, f"{path}[]", where if where[1] is not None else (where[0], number))
+
+    check.keys = keys
     return check
 
 
@@ -158,6 +196,14 @@ def _map(key_check, value_check):
         for key, item in value.items():
             key_check(key, path + "{}", where)
             value_check(item, path + "{}", where)
+
+    def keys(value, path, where):
+        if not isinstance(value, dict):
+            return
+        for item in value.values():
+            _keys(value_check, item, path + "{}", where)
+
+    check.keys = keys
     return check
 
 
