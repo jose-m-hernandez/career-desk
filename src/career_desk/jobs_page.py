@@ -27,7 +27,7 @@ from .funnel import stage_label
 from .funnel_page import stage_funnel_panel
 from .jobs_core import view_model
 from .loader import EXPORT_SCHEMA, INDEX_SCHEMA
-from .words import ACTOR_WORDS, stage_name, stage_word
+from .words import ABOUT, ACTOR_WORDS, stage_name, stage_word
 
 DASH = "\u2013"
 _PLAIN_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -300,6 +300,29 @@ def _unsent_panel(model, entry, now, c, index_roles=None, unlisted="not in the i
     return P._panel("Jobs: unsent applications", _src(entry, now), table + f'\n<p class="quiet" style="margin-top:8px">{c.text(model["unsent_applications_note"])}</p>')
 
 
+def _ineligible_panel(model, entry, now, c):
+    """The live roles the view model marks Currently ineligible, folded, with their count on the fold.
+
+    Listed from the model's rows and not from the sender's exception_needed figure, so the number is
+    the number of rows in the table. A name the export does not give is a dash.
+    """
+    rows = [f'<tr>{_td(c.name(r.get("company")))}{_td(c.name(r.get("role")))}</tr>'
+            for r in model["buckets"]["live"] if r["constraints"] == ["exception_needed"]]
+    table = _rows_table(["Company", "Role"], rows, "", "No role in this export is marked Currently ineligible.")
+    body = f"<details>\n<summary>Currently ineligible ({len(rows)})</summary>\n{table}\n</details>"
+    return P._panel("Jobs: currently ineligible", _src(entry, now), body)
+
+
+def _about_panel():
+    """The Desk's definitions of its headings, folded. Fixed text: nothing from a feed is in it."""
+    lists = []
+    for heading, pairs in ABOUT:
+        terms = "\n".join(f"<dt>{P.e(term)}:</dt><dd>{P.e(meaning)}</dd>" for term, meaning in pairs)
+        lists.append(f"<h4>{P.e(heading)}</h4>\n<dl>\n{terms}\n</dl>")
+    body = "<details>\n<summary>About this data</summary>\n" + "\n".join(lists) + "\n</details>"
+    return P._panel("Jobs: about this data", "Source: the Desk's own definitions.", body)
+
+
 def _deadline_panel(deadlines, export_entry, doc, now):
     title = "Jobs: deadline"
     if len(deadlines) > 1:
@@ -369,6 +392,8 @@ def jobs_panels(entries, now):
             parts.append(_funnel_panel(model, entry, now, c, ids, unlisted))
             parts.extend(f(model, entry, now, c) for f in (_offer_panel, _work_panel, _pinned_panel))
             parts.append(_unsent_panel(model, entry, now, c, roles, unlisted))
+            parts.append(_ineligible_panel(model, entry, now, c))  # before _withheld, which prints c's counts
+            parts.append(_about_panel())
             parts.append(_withheld(c))
     if deadlines:
         parts.append(_deadline_panel(deadlines, entry, doc, now))

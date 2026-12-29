@@ -391,7 +391,9 @@ def build(doc, now):
     _need(isinstance(doc["funnel"], dict), "missing key", "funnel is not an object")
 
     apps = _rows(APPLICATION_FIELDS)(doc["applications"])
-    roles_no_app = _rows(APPLICATION_FIELDS)(doc["roles_without_application"])
+    # A role with no application may be named by company and role, so they are copied for those
+    # rows only; an application's two names are employer_canonical and title_canonical.
+    roles_no_app = _rows(APPLICATION_FIELDS + " company role")(doc["roles_without_application"])
     funnel = _funnel_view(doc["funnel"])
 
     # newest application per role; a tie goes to the later row
@@ -426,6 +428,8 @@ def build(doc, now):
         put("id", "role_id")
         put("company", "employer_canonical")
         put("role", "title_canonical")
+        put("company", "company")  # a row with no application (roles_no_app, above)
+        put("role", "role")
         out["department"] = ""
         put("priority", "priority")
         out["priority_note"] = ""

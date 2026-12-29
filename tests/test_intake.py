@@ -559,6 +559,15 @@ class TestTypes(IntakeCase):
         for bad in ("other", "Live", 1, None) + more:
             self.plant("export", path, bad, "enum")
 
+    def test_enum_next_actor(self):
+        """Version 1 takes the closed list or empty; version 2 refuses empty (test_contract_v2)."""
+        for value in ("", "you", "them", "career", "unknown"):
+            self.passes("export", ("applications", 0, "next_actor"), value)
+        self.enum(("applications", 0, "next_actor"), "me", "You", " ")
+
+    def test_a_version_1_unsent_row_takes_no_next_actor(self):
+        self.plant("export", ("unsent_applications", 0, "next_actor"), "you", "unexpected key", "unsent_applications[]")
+
     def test_enum_reached_stage(self):
         self.enum(("applications", 0, "reached_stage"), "", "ghosted")
 
@@ -641,7 +650,7 @@ class TestTypes(IntakeCase):
 
     def test_written_empty_fields(self):
         app, pinned = ("applications", 0), ("pinned_interviews", 0)
-        paths = [("source",), ("next_actor_note",), app + ("next_actor",), app + ("next_actor_source",),
+        paths = [("source",), ("next_actor_note",), app + ("next_actor_source",),
                  ("offer_target", "unit"), ("offer_target", "hard_date_status"), ("offer_target", "working_target_status"),
                  pinned + ("kind",), pinned + ("status",), pinned + ("medium",), ("unsent_applications", 0, "send_state"),
                  ("roles_funnel", 0, "stage")]

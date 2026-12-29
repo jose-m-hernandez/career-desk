@@ -1,4 +1,4 @@
-"""The page's words for stage codes and who acts. Pure. A stage code with no word here is shown as the code itself."""
+"""The page's words for stage codes and who acts, and its definitions of its own headings. Pure. A stage code with no word here is shown as the code itself."""
 
 import re
 
@@ -45,6 +45,31 @@ PRE_APPLIED_WORDS = {"sighted": "Sighted", "eligible": "Eligible"}
 
 # Who acts next (version 2's next_actor, a closed list).
 ACTOR_WORDS = {"you": "you", "them": "them", "career": "career seat", "unknown": "unknown"}
+
+# The "About this data" text: prose for a reader, under its two subheadings. Pairs and not a dict
+# on purpose: no feed value is looked up here (STAGE_WORDS is for that).
+# The 21 under "No reply" is the figure in the "ghosted" exit notes of jobs_core.build_rail. The
+# Desk computes no silence rule of its own, so if those notes change, that line changes with them.
+ABOUT = (
+    ("Columns", (
+        ("Sighted", "roles I have seen."),
+        ("Pursuing", "roles I chose to go after, including ones already applied to."),
+        ("Applied", "applications sent, including a resume handed to a recruiter."),
+        ("Interviewed", "interviews held. It counts interviews, not applications; its endings count applications."),
+        ("Offered", "applications that reached an offer."),
+        ("Accepted", "offers I accepted."),
+    )),
+    ("Where things stop", (
+        ("Parked", "set aside for now, on the bench or the watchlist."),
+        ("Closed", "the role ended, for example the posting went away or I dropped it."),
+        ("Currently ineligible", "a role I cannot apply to as it stands."),
+        ("Open", "an application still in play."),
+        ("No reply", "21 or more days of silence. It is not a rejection."),
+        ("Rejected", "the employer said no, or filled the role."),
+        ("Withdrawn", "the employer pulled the role."),
+        ("Declined by me", "I turned it down or stopped."),
+    )),
+)
 
 
 def stage_word(code):

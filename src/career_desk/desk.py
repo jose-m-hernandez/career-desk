@@ -18,7 +18,9 @@ from .steps import STEPS_SCHEMA
 from .words import ACTOR_WORDS, stage_word
 
 DUE_DAYS = 7
-DUE_ROWS = 5
+DUE_ROWS = 5  # shown open; the rest of what is due folds under them
+# The Due list's words for the export's weekly action: fixed, so that row draws no export text.
+WORK_SEARCH_ACTION = "Weekly work-search action"
 # The feeds the page's sections draw from, listed by the manifest or not, and what the Sources line calls each.
 EXPECTED = ((INDEX_SCHEMA, "applications index"), (TRAIL_SCHEMA, "trail"), (EXPORT_SCHEMA, "jobs export"),
             (VOCAB_SCHEMA, "vocab"), (STEPS_SCHEMA, "application steps"), (P.DEADLINE_SCHEMA, "deadline"))
@@ -312,9 +314,15 @@ def _link(row):
     return f' <span class="linkish">{P.e(row["link"])}</span>' if row and row["link"] else ""
 
 
-def _who(app):
-    """Who acts next and when that was written, on a version 2 row. The words come from a closed list."""
+def _who(app, second):
+    """Who acts next and when that was written, or nothing. The words come from a closed list.
+
+    Every version 2 row names someone. Version 1 may leave next_actor empty, so a version 1 row
+    says who acts only when it names one; it never has a written date.
+    """
     actor = app.get("next_actor")
+    if not (second or actor):
+        return ""
     written = app.get("next_action_written")
     line = f" · who acts: {P.e(ACTOR_WORDS.get(actor, actor))}"
     return f"{line} · written {P.e(written)}" if written else line
@@ -340,7 +348,11 @@ def export_rows(rows, model):
 
 
 def due_rows(entries, model):
-    """(date or None, company, action, index row or None, export row) for every open row with an action or a date."""
+    """(date or None, company, action, index row or None, export row or None), soonest first.
+
+    One for every open application or unsent one with an action or a date, and one for the
+    weekly work-search action, which is no application: its company and both rows are None.
+    """
     by_id, roles = index_ids(_index_rows(entries))  # roles is empty in version 1
     out = []
     second = "counts" in model
@@ -352,8 +364,17 @@ def due_rows(entries, model):
         date, action = app.get("next_action_date"), app.get("next_action")
         if date or action:
             out.append((_day(date), app.get("employer_canonical"), action, row, app))
+    # Only `due` is read: the export's own action and notes are left to the Jobs work search panel.
+    # It is a free phrase, so anything but a date (a withheld value too) is no date, never printed.
+    # TODO(work-search-words): if the sender starts to send the action's words, decide whether
+    # they replace the fixed ones here.
+    out.append((_day(model["work_search"].get("due")), None, WORK_SEARCH_ACTION, None, None))
     out.sort(key=lambda x: (x[0] is None, x[0] or datetime.date.max))  # stable: file order within a day
     return out
+
+
+def _due_list(items):
+    return '<ul class="steps">\n' + "\n".join(items) + "\n</ul>"
 
 
 def due_panel(entries, model, now):
@@ -368,7 +389,7 @@ def due_panel(entries, model, now):
     cells = _Cells()
     second = "counts" in model
     items = []
-    for date, company, action, row, app in shown[:DUE_ROWS]:
+    for date, company, action, row, app in shown:
         if date is None:
             word, cls = "no date", "dim"
         elif date < today:
@@ -378,8 +399,11 @@ def due_panel(entries, model, now):
         else:
             word, cls = date.isoformat(), ""
         closed = " · closed in the index" if _closed_in_index(row) else ""
-        who = _who(app) if second else ""
-        items.append(f'<li><span class="{cls}">{word}</span> · {cells.name(company)} · {cells.text(action)}{who}{closed}{_link(row)}</li>')
+        if app is None:  # the work-search row: no company to name and nobody to say acts
+            what = P.e(action)
+        else:
+            what = f"{cells.name(company)} · {cells.text(action)}{_who(app, second)}"
+        items.append(f'<li><span class="{cls}">{word}</span> · {what}{closed}{_link(row)}</li>')
     body = []
     if not any(r[0] is not None for r in shown):
         later = next((r for r in rows if r[0] is not None), None)
@@ -387,14 +411,17 @@ def due_panel(entries, model, now):
             body.append("<p>Nothing due, and no next date on record.</p>")
         else:
             closed = " (closed in the index)" if _closed_in_index(later[3]) else ""
-            body.append(f"<p>Nothing due. Next: {cells.name(later[1])}, {later[0].isoformat()}{closed}.</p>")
+            what = P.e(later[2]) if later[4] is None else cells.name(later[1])  # the work-search row has no company
+            body.append(f"<p>Nothing due. Next: {what}, {later[0].isoformat()}{closed}.</p>")
     if items:
-        body.append('<ul class="steps">\n' + "\n".join(items) + "\n</ul>")
-    if len(shown) > DUE_ROWS:
-        body.append(f"<p>{len(shown) - DUE_ROWS} more</p>")
-    if not second:
+        body.append(_due_list(items[:DUE_ROWS]))
+    if len(items) > DUE_ROWS:
+        # Folded, not cut: nothing else on the page lists what is due, and it has no script.
+        body.append(f"<details>\n<summary>{len(items) - DUE_ROWS} more</summary>\n{_due_list(items[DUE_ROWS:])}\n</details>")
+    # For a version 1 export that names nobody: one named application is enough to drop the line.
+    if not second and not any(a.get("next_actor") for a in model["applications"]):
         body.append('<p class="quiet">Who acts next is not in this export.</p>')
-    return P._panel(title, "Source: the export feed's applications and unsent applications.", "\n".join(body))
+    return P._panel(title, "Source: the export feed's applications, unsent applications and work search.", "\n".join(body))
 
 
 def due(entries, model, now):
@@ -410,12 +437,11 @@ def next_steps(rows, model):
     if model is None:
         return out
     cells = _Cells()
-    second = "counts" in model
+    second = "counts" in model  # _who: whether a row with nobody named still says so
     for ident, app in export_rows(rows, model):
         date, action = app.get("next_action_date"), app.get("next_action")
         if date or action:
             day = _day(date)
             word = day.isoformat() if day else "no date"
-            who = _who(app) if second else ""
-            out[ident] = ((day is None, day or datetime.date.max), f"{word} · {cells.text(action)}{who}")
+            out[ident] = ((day is None, day or datetime.date.max), f"{word} · {cells.text(action)}{_who(app, second)}")
     return out

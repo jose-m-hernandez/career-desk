@@ -520,7 +520,12 @@ def build_page(env=None, schema_dir=None, now=None, select=None, incomplete=None
     jobs = jobs_panels(entries, now)
 
     def jobs_mark(panel_html):
-        """Every Jobs panel draws the export and its vocab; two also draw a second feed."""
+        """Every Jobs panel that draws a feed draws the export and its vocab; two also draw a second one.
+
+        "About this data" is the Desk's own fixed text, so no feed's problem marks it.
+        """
+        if "<h3>Jobs: about this data</h3>" in panel_html:
+            return panel_html
         schemas = (EXPORT_SCHEMA, VOCAB_SCHEMA)
         if "<h3>Jobs: deadline</h3>" in panel_html:
             schemas += (DEADLINE_SCHEMA,)
