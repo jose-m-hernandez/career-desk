@@ -565,6 +565,37 @@ class TestTypes(IntakeCase):
             self.passes("export", ("applications", 0, "next_actor"), value)
         self.enum(("applications", 0, "next_actor"), "me", "You", " ")
 
+    FIXED_WORDS = (
+        (("pinned_interviews", 0, "kind"),
+         "recruiter_screen hm_screen technical onsite company_call take_home online_assessment", "offer"),
+        (("pinned_interviews", 0, "status"), "scheduled", "held"),
+        (("pinned_interviews", 0, "medium"), "phone video in_person", "email"),
+        (("unsent_applications", 0, "send_state"), "prepared held", "sent"),
+        (("applications", 0, "priority"), "P0 P1 P2 P3", "P4"),
+    )
+
+    def test_a_fixed_word_field_takes_its_list_or_empty_and_nothing_else(self):
+        for path, words, near in self.FIXED_WORDS:
+            for word in ["", *words.split()]:
+                self.passes("export", path, word)
+            for bad in (near, words.split()[0].swapcase(), words.split()[0] + " ", "Call Example Person", " ", 1, None, []):
+                self.plant("export", path, bad, "enum")
+
+    def test_priority_may_be_left_out_and_the_other_fixed_words_may_not(self):
+        doc = copy.deepcopy(CONTROL["export"])
+        self.assertNotIn("priority", doc["applications"][0])
+        intake.check_feed("export", doc, "export")
+        for (block, _, name), _, _ in self.FIXED_WORDS[:4]:
+            doc = copy.deepcopy(CONTROL["export"])
+            del doc[block][0][name]
+            with self.assertRaises(Refusal) as ctx:
+                intake.check_feed("export", doc, "export")
+            self.assertEqual(str(ctx.exception), f"export: entry 1: {block}[].{name}: missing key")
+
+    def test_no_other_list_takes_a_priority(self):
+        for block in ("unsent_applications", "roles_without_application", "pinned_interviews"):
+            self.plant("export", (block, 0, "priority"), "P1", "unexpected key", f"{block}[]")
+
     def test_a_version_1_unsent_row_takes_no_next_actor(self):
         self.plant("export", ("unsent_applications", 0, "next_actor"), "you", "unexpected key", "unsent_applications[]")
 
@@ -649,10 +680,9 @@ class TestTypes(IntakeCase):
                     self.write(schema, CONTROL[schema])
 
     def test_written_empty_fields(self):
-        app, pinned = ("applications", 0), ("pinned_interviews", 0)
+        app = ("applications", 0)
         paths = [("source",), ("next_actor_note",), app + ("next_actor_source",),
                  ("offer_target", "unit"), ("offer_target", "hard_date_status"), ("offer_target", "working_target_status"),
-                 pinned + ("kind",), pinned + ("status",), pinned + ("medium",), ("unsent_applications", 0, "send_state"),
                  ("roles_funnel", 0, "stage")]
         for bad in ("x", " ", None, 0):
             for path in paths:

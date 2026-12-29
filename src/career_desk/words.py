@@ -1,4 +1,4 @@
-"""The page's words for stage codes and who acts, and its definitions of its own headings. Pure. A stage code with no word here is shown as the code itself."""
+"""The page's words for stage codes, who acts and the other fixed words, and its definitions of its own headings. Pure. A stage code with no word here is shown as the code itself."""
 
 import re
 
@@ -45,6 +45,20 @@ PRE_APPLIED_WORDS = {"sighted": "Sighted", "eligible": "Eligible"}
 
 # Who acts next (version 2's next_actor, a closed list).
 ACTOR_WORDS = {"you": "you", "them": "them", "career": "career seat", "unknown": "unknown"}
+
+# The fixed words of a pinned interview and an unsent application (closed lists in intake.py).
+INTERVIEW_KIND_WORDS = {
+    "recruiter_screen": "Recruiter call",
+    "hm_screen": "Hiring manager call",
+    "technical": "Technical interview",
+    "onsite": "Final round",
+    "company_call": "Company call",
+    "take_home": "Take-home exercise",
+    "online_assessment": "Online assessment",
+}
+INTERVIEW_STATUS_WORDS = {"scheduled": "Scheduled"}
+MEDIUM_WORDS = {"phone": "Phone", "video": "Video", "in_person": "In person"}
+SEND_STATE_WORDS = {"prepared": "Ready to send", "held": "On hold"}
 
 # The "About this data" text: prose for a reader, under its two subheadings. Pairs and not a dict
 # on purpose: no feed value is looked up here (STAGE_WORDS is for that).

@@ -343,6 +343,8 @@ def build_jobs_funnel(doc, apps):
                "evidence_tier": a.get("evidence_tier"), "next_actor": a["next_actor"], "next_actor_source": a["next_actor_source"]}
         if "next_action_written" in a:  # version 2
             row["next_action_written"] = a["next_action_written"]
+        if "priority" in a:  # optional in both versions
+            row["priority"] = a["priority"]
         # absent stays absent for these fields; channel and evidence_tier are null
         for key in ("application_id", "role_id", "stage", "last_event", "company", "role", "next_action", "next_action_date"):
             src = {"stage": "latest_stage", "last_event": "latest_stage", "company": "employer_canonical", "role": "title_canonical"}.get(key, key)

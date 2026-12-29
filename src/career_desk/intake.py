@@ -4,7 +4,7 @@ Held here and not in the schema files: the manifest picks the schema id and read
 takes a schema folder, so a rule that lived only in a schema could be swapped out.
 
 Every object is closed and holds all of its row's keys; the optional keys are
-steps[].unapproved and company and role in roles_without_application[];
+steps[].unapproved, applications[].priority, and company and role in roles_without_application[];
 stage_buckets is the one map. A refusal names the feed, the row's own key
 path, a rule from a fixed set and at most an entry number: never a value, never a key
 taken from the feed.
@@ -422,6 +422,13 @@ def _live_rules(app, path, where):
 
 # Who may be said to act next, in both versions.
 _ACTORS = "you|them|career|unknown"
+# The fixed words, in both versions: each field takes one word of its list or is empty, never free text.
+# A sender that knows none of them writes every one empty and leaves priority out.
+_PRIORITIES = "P0|P1|P2|P3"
+_INTERVIEW_KINDS = "recruiter_screen|hm_screen|technical|onsite|company_call|take_home|online_assessment"
+_INTERVIEW_STATUSES = "scheduled"  # a pinned interview is one still to come
+_MEDIA = "phone|video|in_person"
+_SEND_STATES = "prepared|held"
 
 _APPLICATION = {
     "application_id": _id,
@@ -442,22 +449,25 @@ _APPLICATION = {
     # overrides this and refuses empty). The source beside it is free text there, so it stays empty.
     "next_actor": _enum(_ACTORS, empty=True),
     "next_actor_source": _empty,
+    "priority": _enum(_PRIORITIES, empty=True),
 }
-_application = _obj(_APPLICATION, then=_live_rules)
+_application = _obj(_APPLICATION, optional=("priority",), then=_live_rules)
 
 _funnel_count = _obj({"count": _count})
 
 _UNSENT = {
     "role_id": _id_or_empty,
     **_fields("employer_canonical title_canonical", _name),
-    "send_state": _empty,
+    "send_state": _enum(_SEND_STATES, empty=True),
     "next_action": _phrase,
     "next_action_date": _date,
 }
 _PINNED = {
     "date": _date,
     "start_time_pt": _time,
-    **_fields("kind status medium", _empty),
+    "kind": _enum(_INTERVIEW_KINDS, empty=True),
+    "status": _enum(_INTERVIEW_STATUSES, empty=True),
+    "medium": _enum(_MEDIA, empty=True),
     "company": _name,
 }
 
@@ -534,7 +544,8 @@ def _reference_row(fields):
     return _obj({**fields, **_REFERENCE}, then=_one_id)
 
 
-_application_2 = _obj({**_APPLICATION, "next_actor": _actor, "next_action_written": _date}, then=_live_rules_2)
+_application_2 = _obj({**_APPLICATION, "next_actor": _actor, "next_action_written": _date}, optional=("priority",),
+                      then=_live_rules_2)
 
 # The stages before applied. A version 2 roles funnel names every row: no empty key, and not
 # "signed", the older second name for the accepted column.

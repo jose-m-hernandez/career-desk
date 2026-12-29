@@ -262,6 +262,17 @@ refused. The page lists these roles under "Jobs: currently ineligible". They are
 not meant to carry pay, a contact's name or message text, which is the sender's
 job: they are checked for their characters and shape, not their meaning.
 
+In either version, five `export.json` fields take one word from a fixed list, or
+empty. No other text passes in them.
+
+| Field | Words | On the page |
+|---|---|---|
+| `applications[]` `priority` (optional) | `P0`, `P1`, `P2`, `P3` | as written, for live applications only; no column when no live row has the key |
+| `pinned_interviews[]` `kind` | `recruiter_screen`, `hm_screen`, `technical`, `onsite`, `company_call`, `take_home`, `online_assessment` | Recruiter call, Hiring manager call, Technical interview, Final round, Company call, Take-home exercise, Online assessment |
+| `pinned_interviews[]` `status` | `scheduled` | Scheduled |
+| `pinned_interviews[]` `medium` | `phone`, `video`, `in_person` | Phone, Video, In person |
+| `unsent_applications[]` `send_state` | `prepared`, `held` | Ready to send, On hold |
+
 The applications index is the one list the other feeds must match: one row per
 application, sent or not. A row that refers to an application names it by
 `application_id` once sent, else by `role_id`.
@@ -346,7 +357,7 @@ something is also refused).
 | `export-jobs` | The Jobs panels from the jobs feed, with no live application (the funnel shows roles only), no pinned interview or unsent application, and the deadline panel from `deadline.json`. No Applications or Trail feed, and no steps feed. |
 | `export-steps` | The sample that agrees: index, export and steps feed name the same three invented companies, one not yet sent. |
 | `export-disagree` | As `export-steps`, but with no unsent application, and an applied roles count that disagrees. |
-| `export-v2` | Contract version 2, every feed agreeing: a role with two applications, one not yet sent, a trail for each kind of id, the counts block. |
+| `export-v2` | Contract version 2, every feed agreeing: a role with two applications, one not yet sent, a trail for each kind of id, the counts block, a priority on each application, and the fixed words of its interview and unsent application. |
 | `export-v2-faults` | As `export-v2`, plus a steps entry and a pinned interview that match no index row, and a counts block whose parts do not make its total. |
 
 The deadline panel fills from `export-jobs`, `export-jobs-deadline`,
@@ -386,8 +397,8 @@ The deadline panel fills from `export-jobs`, `export-jobs-deadline`,
 - `src/career_desk/desk.py` works out what the page says about the feeds
   together: what is due, which sources need a look, rows that match no
   application and counts that disagree.
-- `src/career_desk/words.py` holds the page's words for stage codes and for who
-  acts next.
+- `src/career_desk/words.py` holds the page's words for stage codes, for who
+  acts next and for the other fixed words.
 - `src/career_desk/steps.py` checks everything below the top level of the steps
   feed and builds its view; `steps_page.py` draws the Application steps panel.
 - `src/career_desk/page.py` and `jobs_page.py` write the static page.
