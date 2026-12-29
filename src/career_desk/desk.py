@@ -471,28 +471,60 @@ def _due_line(entries, model, today, cells):
     return f'<span class="fail">{line}</span>' if late else line
 
 
+def _unconverted(row):
+    """A Pacific date and time that reads but cannot be placed on the clock: the zone data is missing."""
+    try:
+        datetime.datetime.strptime(f"{row.get('date')} {row.get('start_time_pt')}", "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 def _interview_line(model, now, cells):
-    """The soonest pinned interview still to come. One with no time counts through the end of its day."""
+    """The soonest pinned interview still to come. One with no time counts through the end of its day.
+
+    A timed one that cannot be converted is not past by its date alone. A Pacific day one back may still
+    be ahead in a zone east of Pacific, so it is shown as given, with its time and that the zone was not
+    converted. Two days back it cannot be: a local day starts no earlier than 10:00 UTC the day before, and
+    a Pacific day ends at 08:00 UTC the day after. The 10:00 and 08:00 are the widest zone offsets (UTC+14
+    and UTC-8), so this is a bound, not a guess about the sender's zone.
+    """
     here = P._in_zone(now)
     ahead, past = [], 0
     for row in model["pinned_interviews"]:
         start = interview_start(row.get("date"), row.get("start_time_pt"))
+        unsure = start is None and _unconverted(row)
         day = start.date() if start is not None else _day(row.get("date"))
-        if day is None or (day < here.date() if start is None else start < here):
-            past += day is not None  # one with no date is neither ahead nor past: the panel below lists it
+        if day is None:
+            continue  # one with no date is neither ahead nor past: the panel below lists it
+        if unsure:
+            if (here.date() - day).days <= 1:
+                ahead.append((day, True, None, len(ahead), row, True))
+            else:
+                past += 1
             continue
-        ahead.append((day, start is None, start, len(ahead), row))
+        if day < here.date() if start is None else start < here:
+            past += 1
+            continue
+        ahead.append((day, start is None, start, len(ahead), row, False))
     if not ahead:
         gone = f" {past} listed {'is' if past == 1 else 'are'} past." if past else ""
         return f"No upcoming interview in this export.{gone}"
-    day, untimed, start, _, row = min(ahead, key=lambda x: (x[0], x[1], x[2] or here, x[3]))
-    when = day.isoformat() if untimed else f"{start:%Y-%m-%d %H:%M} {start.tzname()}"
-    parts = [f"Next interview: {P.e(when)} ({_in_days(day, here.date())})", cells.name(row.get("company"))]
+    chosen = min(ahead, key=lambda x: (x[0], x[1], x[2] or here, x[3]))
+    day, untimed, start, _, row, unsure = chosen
+    if unsure:  # as the sender wrote it; no "in N days", since it cannot be placed against now
+        when, gap = f"{day.isoformat()} {row.get('start_time_pt')} PT, time zone could not be converted", ""
+    else:
+        when = day.isoformat() if untimed else f"{start:%Y-%m-%d %H:%M} {start.tzname()}"
+        gap = f" ({_in_days(day, here.date())})"
+    parts = [f"Next interview: {P.e(when)}{gap}", cells.name(row.get("company"))]
     for words, code in ((INTERVIEW_KIND_WORDS, row.get("kind")), (MEDIUM_WORDS, row.get("medium"))):
         if code:  # empty until the sender sends the word
             parts.append(cells.text(words.get(code, code)))
     if len(ahead) > 1:
-        parts.append(f"{len(ahead) - 1} more after it")
+        # Another at the same date and time is not after this one: "upcoming" is true of all of them.
+        tied = any(a[:3] == chosen[:3] for a in ahead if a is not chosen)
+        parts.append(f"{len(ahead) - 1} more {'upcoming' if tied else 'after it'}")
     return " · ".join(parts)
 
 
@@ -587,7 +619,7 @@ def applications_panel(entry, model, now):
     everywhere on a page with no index to check it against.
     """
     cells, second = _Cells(), "counts" in model
-    ranked = any("priority" in a for a in model["applications"])  # no column when the export names no priority
+    ranked = any(a.get("priority") for a in model["applications"])  # no column unless one application names a priority
     opened, closed = [], []
     for position, app in enumerate(model["applications"]):
         over = _is_closed(app)

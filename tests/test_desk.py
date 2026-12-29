@@ -10,6 +10,7 @@ import re
 import shutil
 import time
 import unittest
+import zoneinfo
 from unittest import mock
 
 import support
@@ -144,6 +145,22 @@ class TestAtAGlance(DeskCase):
         self.interviews({"date": "2099-03-11", "start_time_pt": ""})
         self.assertEqual(self.lines()[1], "No upcoming interview in this export. 1 listed is past.")
 
+    def test_interviews_at_the_same_time_are_more_upcoming_not_after(self):
+        self.interviews({"date": "2099-03-12", "start_time_pt": "10:00", "company": "Tie A"},
+                        {"date": "2099-03-12", "start_time_pt": "10:00", "company": "Tie B"})
+        self.assertEqual(self.lines()[1], "Next interview: 2099-03-12 17:00 UTC (today) · Tie A · 1 more upcoming")
+
+    def test_a_pacific_time_that_cannot_be_converted_is_not_called_past(self):
+        """With no Pacific zone data, 19:30 PT on the 12th is still ahead at 02:00 UTC on the 13th, so it keeps
+        its date and time and says the zone was not converted. On the 11th it cannot be ahead in any zone."""
+        self.interviews({"date": "2099-03-12", "start_time_pt": "19:30", "company": "Zone Co"})
+        with mock.patch("zoneinfo.ZoneInfo", side_effect=zoneinfo.ZoneInfoNotFoundError("no zone data")):
+            now = datetime.datetime(2099, 3, 13, 2, 0)
+            self.assertEqual(self.lines(now)[1],
+                             "Next interview: 2099-03-12 19:30 PT, time zone could not be converted · Zone Co")
+            self.interviews({"date": "2099-03-11", "start_time_pt": "19:30"})
+            self.assertEqual(self.lines(now)[1], "No upcoming interview in this export. 1 listed is past.")
+
     def test_the_days_left(self):
         for hard, target, said in (
                 ("2099-03-12", "2099-03-11", "Deadline: 2099-03-12, today. Target offer date: 2099-03-11, passed 1 day ago."),
@@ -206,6 +223,10 @@ class TestApplicationsWithNoIndex(DeskCase):
         self.assertIn("<th>Priority</th>", shown)
         self.assertEqual(self.rows(shown)[0][5:7], ["P1", "2099-02-03"])
 
+    def test_an_empty_priority_names_no_column(self):
+        self.change(lambda d: (set_apps(d, ["2099-03-12"]), d["applications"][0].update(priority="")))
+        self.assertNotIn("<th>Priority</th>", panel(self.page(), "Applications"))
+
     def test_every_name_is_escaped_and_isolated(self):
         support.unruled(self)  # intake refuses this name first: the page's own escaping is what is tested
         self.change(lambda d: (set_apps(d, ["2099-03-12"]), d["applications"][0].update(employer_canonical="<b>Co</b>")))
@@ -231,6 +252,14 @@ class TestApplicationsWithNoIndex(DeskCase):
         (self.export / "applications-index.csv").write_text("id\nA1\n", encoding="utf-8")
         shown = panel(self.page(), "Applications")
         self.assertIn("Refused.", shown)
+        self.assertNotIn("<table", shown)
+
+    def test_an_index_that_is_listed_and_missing_is_not_papered_over(self):
+        """The manifest lists the index and the export is there: the export's rows must not stand in for it."""
+        support.use_fixture(self.export, "export-steps")
+        (self.export / "applications-index.csv").unlink()
+        shown = panel(self.page(), "Applications")
+        self.assertIn("No feed found.", shown)
         self.assertNotIn("<table", shown)
 
 

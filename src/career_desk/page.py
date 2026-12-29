@@ -494,18 +494,19 @@ def build_page(env=None, schema_dir=None, now=None, select=None, incomplete=None
     def apps_mark(panel_html):
         return desk.mark(panel_html, entries, apps_schemas, now)
 
+    def unindexed_trail(reason):
+        """The Trail panel, and each other feed's refusal, when no index can place a trail: it is absent or missing."""
+        trail = _panel("Trail", "Source: the manifest's trail files. Not shown.", f'<p class="quiet">{reason}</p>')
+        return [trail_mark(trail)] + [trail_mark(html_, x) for x, html_ in _extra_refusals(entries, None, now_text)]
+
     parts = []
     if index is None and model is not None:
         export = next(x for x in entries if x.schema == EXPORT_SCHEMA)
         parts.append(apps_mark(desk.applications_panel(export, model, now)))
-        parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files. Not shown.",
-                                       '<p class="quiet">No applications index, no trail shown: a trail can only be placed against the index.</p>')))
-        parts.extend(trail_mark(html_, x) for x, html_ in _extra_refusals(entries, None, now_text))
+        parts.extend(unindexed_trail("No applications index, no trail shown: a trail can only be placed against the index."))
     elif index is None or index.state == "missing":
         parts.append(apps_mark(_no_feed_panel("Applications", "applications-index.csv")))
-        parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files. Not shown.",
-                                       '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>')))
-        parts.extend(trail_mark(html_, x) for x, html_ in _extra_refusals(entries, None, now_text))
+        parts.extend(unindexed_trail("No application list, no trail shown: a trail can only be placed against the index."))
     elif index.state == "refused":
         parts.append(apps_mark(_panel("Applications", f"Source: {e(_file(index))}. Refused at {e(now_text)}.", _refused_body(index.rule))))
         parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files. Not shown.",

@@ -54,7 +54,8 @@ names the rule. On the page it does not name the contents of any cell.
   many applications are live and how many of those have no next step. Days are counted from the rendering machine's own
   day. When nothing is due it reads "Nothing is overdue or due today." and adds
   how many open items have no date; with no interview ahead it reads "No upcoming
-  interview in this export." Without a deadline feed that read, the deadline is
+  interview in this export." Further interviews ahead are counted as "more after
+  it", or "more upcoming" when one is at the same date and time. Without a deadline feed that read, the deadline is
   "not known", never a number.
 - **What is due comes next.** The "Due" block lists open rows with a
   next action or a next date, and one row for the weekly work-search action,
@@ -103,8 +104,12 @@ names the rule. On the page it does not name the contents of any cell.
 - **Times are local.** The page and the plain read command show them in the zone
   of the machine that runs them, with the zone's short name. A date with no time
   of day is shown as it is. A pinned interview time that cannot be converted (one
-  given with no date, say) stays as given, marked PT. `dump` prints the view
-  model's own values, which do not move with the zone.
+  given with no date, say) stays as given, marked PT. When the zone data is
+  missing, a given Pacific time is shown as given with "time zone could not be
+  converted", and it is not called past by its date alone: it counts as possibly
+  ahead while its date is today or the day before, since a zone east of Pacific
+  can still have it ahead. `dump` prints the view model's own values, which do
+  not move with the zone.
 - **The Application steps panel draws no id from its feed and names no file.**
   An application the index does not list is shown by its place in the feed
   ("Application 3, not in the index"). `dump` likewise gives that place and no
