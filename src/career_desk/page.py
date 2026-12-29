@@ -495,7 +495,13 @@ def build_page(env=None, schema_dir=None, now=None, select=None, incomplete=None
         return desk.mark(panel_html, entries, apps_schemas, now)
 
     parts = []
-    if index is None or index.state == "missing":
+    if index is None and model is not None:
+        export = next(x for x in entries if x.schema == EXPORT_SCHEMA)
+        parts.append(apps_mark(desk.applications_panel(export, model, now)))
+        parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files. Not shown.",
+                                       '<p class="quiet">No applications index, no trail shown: a trail can only be placed against the index.</p>')))
+        parts.extend(trail_mark(html_, x) for x, html_ in _extra_refusals(entries, None, now_text))
+    elif index is None or index.state == "missing":
         parts.append(apps_mark(_no_feed_panel("Applications", "applications-index.csv")))
         parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files. Not shown.",
                                        '<p class="quiet">No application list, no trail shown: a trail can only be placed against the index.</p>')))
@@ -535,7 +541,8 @@ def build_page(env=None, schema_dir=None, now=None, select=None, incomplete=None
             schemas += (INDEX_SCHEMA,)
         return desk.mark(panel_html, entries, schemas, now)
 
-    parts.extend(jobs_mark(x) for x in jobs)
+    interviews = [x for x in jobs if "<h3>Jobs: pinned interviews</h3>" in x]  # near the top, after Due
+    parts.extend(jobs_mark(x) for x in jobs if x not in interviews)
     from .steps_page import steps_panel  # imported here: steps_page imports this module's helpers
     # A card's company and role are the index's, so the index marks a panel that draws cards.
     feeds = [x for x in entries if x.schema == STEPS_SCHEMA]
@@ -543,7 +550,7 @@ def build_page(env=None, schema_dir=None, now=None, select=None, incomplete=None
     schemas = (STEPS_SCHEMA, INDEX_SCHEMA) if cards else (STEPS_SCHEMA,)
     parts.append(desk.mark(steps_panel(entries, now), entries, schemas, now))
     top = "\n".join(x for x in (desk.warning(entries, now), desk.faults(model)) if x)
-    parts.insert(0, desk.due(entries, model, now))
+    parts[:0] = [desk.glance(entries, model, now), desk.due(entries, model, now), *(jobs_mark(x) for x in interviews)]
     parts.append(desk.sources(entries, model, now, _feeds_panel(entries, now)))
     body = head + ("\n" + top if top else "") + '\n<div class="stack">\n' + "\n".join(parts) + "\n</div>"
     return _page(body, _CSS_V2 if second else ""), root

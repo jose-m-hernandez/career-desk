@@ -269,12 +269,19 @@ def _work_panel(model, entry, now, c):
     return P._panel("Jobs: work search", _src(entry, now), f'<div class="scroll"><table><tbody>\n{inner}\n</tbody></table></div>\n{week_table}')
 
 
-def _local_interview(date, time):
-    """The sender's Pacific date and time in the local zone. Without both, as given and marked PT."""
+def interview_start(date, time):
+    """The sender's Pacific date and time as one moment in the local zone, or None without both."""
     try:
         given = datetime.datetime.strptime(f"{date} {time}", "%Y-%m-%d %H:%M")
-        local = given.replace(tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")).astimezone()
+        return given.replace(tzinfo=zoneinfo.ZoneInfo("America/Los_Angeles")).astimezone()
     except (ValueError, OverflowError, zoneinfo.ZoneInfoNotFoundError):  # overflow: past the first or last year
+        return None
+
+
+def _local_interview(date, time):
+    """The date and time cells of an interview, in the local zone. Without both, as given and marked PT."""
+    local = interview_start(date, time)
+    if local is None:
         return date, f"{time} PT" if isinstance(time, str) and time and not isinstance(time, Withheld) else time
     return f"{local:%Y-%m-%d}", f"{local:%H:%M} {local.tzname()}"
 
