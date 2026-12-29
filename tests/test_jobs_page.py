@@ -100,6 +100,11 @@ class TestSections(JobsPageCase):
         self.assertNotIn("Jobs: counts</h3>\n<p class=\"src\">Source: export.json. As of 2099-03-10 09:00 UTC · stale", text)
         self.assertNotIn("· stale", text)
 
+    def test_about_this_data_defines_no_reply(self):
+        about = support.panel(self.page(), "Jobs: about this data")
+        self.assertIn("<summary>About this data</summary>", about)
+        self.assertIn("<dt>No reply:</dt><dd>21 or more days of silence. It is not a rejection.</dd>", about)
+
     def test_deadline_panel_has_the_scroll_line_and_the_counts_panel_does_not(self):
         text = self.page()
 

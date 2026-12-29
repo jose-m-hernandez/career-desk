@@ -190,7 +190,11 @@ def _name_missing_key(root, entry, schema_dir):
     The entry is left as it is when the file cannot be read and parsed.
     """
     try:
-        doc = json.loads(_safe_path(root, entry.file, entry.label).read_text(encoding="utf-8"))
+        text = _safe_path(root, entry.file, entry.label).read_text(encoding="utf-8")
+        # Only the key names are used, so an integer stays as its digits. Converting one over the
+        # limit some Pythons set (4300 digits by default) raises ValueError, which would leave the
+        # missing key unsaid and render exiting 0. Change this if a value is ever read from doc.
+        doc = json.loads(text, parse_int=str)
         keys = _load_schema(EXPORT_SCHEMA, schema_dir, entry.label, entry.version)["keys"]
     except (Refusal, OSError, ValueError, RecursionError):
         return

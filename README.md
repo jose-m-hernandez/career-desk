@@ -49,11 +49,15 @@ names the rule. On the page it does not name the contents of any cell.
   no number for it. When the manifest names no steps feed at all, the
   Application steps panel says "No application steps feed delivered."
 - **What is due comes first.** The page opens on a "Due" block: open rows with a
-  next action or a next date, overdue first, then today, then the next seven
-  days, then rows with no date; five rows, then "N more". A row closed in the
-  index that the export still gives a date or an action stays in Due and says
-  "closed in the index". A version 1 export does not say who acts next, and the
-  page says so; a version 2 row says who acts and when the action was written.
+  next action or a next date, and one row for the weekly work-search action,
+  overdue first, then today, then the next seven days, then rows with no date.
+  Five rows show and the rest fold under "N more". The work-search row reads
+  "Weekly work-search action" and shows none of the export's work-search text;
+  its date is `work_search.due` when that is a date, else "no date". A row closed
+  in the index that the export still gives a date or an action stays in Due and
+  says "closed in the index". A version 2 row says who acts and when the action
+  was written. A version 1 export may say who acts on an application, and a row
+  that names someone shows it; when no application does, the page says so.
 - **Open applications first.** They are listed by next date, then those with no
   next step ("no next step" where the export's row for it is empty, "next step
   not known" where the export has no row for it); closed ones fold under "Closed (N)". A stage is shown by a word;
@@ -199,6 +203,9 @@ Read the shipped invented export (made-up companies, dates in 2099):
 
     DESK_EXPORT_DIR=fixtures/export PYTHONPATH=src python3 -m career_desk
 
+Because its dates are in 2099, this read says of every feed that its date is in
+the future; that is expected.
+
 Write the page:
 
     DESK_EXPORT_DIR=fixtures/export PYTHONPATH=src python3 -m career_desk render --out out
@@ -242,8 +249,16 @@ manifest. In a version 2 export the applications index, the jobs export and the
 steps feed are each checked by their version 2 schema
 (`fixtures/schemas/*.v2.schema.json`) and rule row (`intake.py`), and so must be
 version 2 themselves. The trail, vocab and deadline files are unchanged. A
-version 2 field in a version 1 export is refused, and a version 1 export reads
-as before.
+version 2 field in a version 1 export is refused, with one exception: version 1
+also takes `applications[].next_actor`, as one of the version 2 words or empty.
+
+In either version, an `export.json` `roles_without_application[]` row may also
+hold `company` and `role`, each optional: a name as for `employer_canonical`, or
+empty, at most 80 characters of letters, digits, spaces and ``. _ / - & , ' ( ) + ’ – —``,
+the first a letter or digit, the last not a space. Any other added key is
+refused. The page lists these roles under "Jobs: currently ineligible". They are
+not meant to carry pay, a contact's name or message text, which is the sender's
+job: they are checked for their characters and shape, not their meaning.
 
 The applications index is the one list the other feeds must match: one row per
 application, sent or not. A row that refers to an application names it by
@@ -251,10 +266,10 @@ application, sent or not. A row that refers to an application names it by
 
 Every field that version 2 adds or changes, in full. "Id" is a capital letter
 and four to six digits. "Count" is a whole number from 0 to 99999. "Date" is a
-real `YYYY-MM-DD` day. None carries pay, a contact's name or message text. That
-is true of the new fields only: `next_action` and the note phrases are version 1
-free text, checked for their characters and shape and not for their meaning, and
-the sender leaves `next_action` empty.
+real `YYYY-MM-DD` day. None is meant to carry pay, a contact's name or message
+text. `next_action` and the note phrases are version 1 free text, checked for
+their characters and shape and not for their meaning, and the sender leaves
+`next_action` empty.
 
 | File | Field | Type | Allowed values |
 |---|---|---|---|
@@ -263,7 +278,7 @@ the sender leaves `next_action` empty.
 | `applications-index.csv` | `role_id` (with `application_id`, replaces `id`) | string | an id, on every row. Repeats only across one role's sent rows |
 | `applications-index.csv` | `application_id` | string | an id that no other row has and no `role_id` equals, or empty until sent. A role with an empty one has no other row |
 | `export.json` | `schema_version` | int | `2` |
-| `export.json` `applications[]` | `next_actor` (was written empty) | string | `you`, `them`, `career`, `unknown` |
+| `export.json` `applications[]` | `next_actor` (version 1: these or empty) | string | `you`, `them`, `career`, `unknown` |
 | `export.json` `applications[]` | `next_action_written` | string | the date the next action was written; empty exactly when `next_action` and `next_action_date` are both empty |
 | `export.json` `unsent_applications[]` | `next_actor` | string | `you`, `them`, `career`, `unknown` |
 | `export.json` `unsent_applications[]` | `next_action_written` | string | as for `applications[]` |

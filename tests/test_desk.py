@@ -18,6 +18,8 @@ from career_desk.page import build_page
 from career_desk.words import stage_word
 
 NOW = datetime.datetime(2099, 3, 12, 12, 0)
+WORK = "Weekly work-search action"
+UNDATED_WORK = f"no date · {WORK}"  # the shipped exports' work_search.due is not a date
 RAW_CODE = re.compile(r"\b(?:pursue|recruiter_screen|hm_screen|resume_to_recruiter|onsite|ghosted|declined_by_owner|"
                       r"exception_needed|closed_[a-z_]+|completed_no_further_action|dropped_from_marketplace)\b")
 
@@ -76,18 +78,53 @@ class TestDue(DeskCase):
     def test_overdue_today_and_undated_in_that_order_and_closed_left_out(self):
         self.change(lambda d: set_apps(d, ["", "2099-03-12", "2099-03-01", "2099-03-02"], closed=(3,)))
         self.assertEqual(self.rows(), ["Overdue · Company 2 · Act 2", "Today · Company 1 · Act 1",
-                                       "no date · Company 0 · Act 0"])
+                                       "no date · Company 0 · Act 0", UNDATED_WORK])
         self.assertIn("Who acts next is not in this export.", self.due())
         self.assertNotIn("needs you", self.due())
 
-    def test_five_rows_then_a_count(self):
-        self.change(lambda d: set_apps(d, [f"2099-03-1{n}" for n in range(7)]))
+    def test_five_rows_open_and_the_rest_folded(self):
+        self.change(lambda d: set_apps(d, [f"2099-03-1{n}" for n in range(6)]))  # seven with the work-search row
+        shown, fold = self.due().split("<details>")
+        self.assertEqual((shown.count("<li>"), fold.count("<li>")), (5, 2))
+        self.assertIn("<summary>2 more</summary>", fold)
+        self.assertEqual(self.rows()[5:], ["2099-03-15 · Company 5 · Act 5", UNDATED_WORK])
+        self.change(lambda d: set_apps(d, [f"2099-03-1{n}" for n in range(4)]))  # five in all
         self.assertEqual(len(self.rows()), 5)
-        self.assertIn("<p>2 more</p>", self.due())
+        self.assertNotIn("<details>", self.due())
 
     def test_only_the_next_seven_days(self):
         self.change(lambda d: set_apps(d, ["2099-03-19", "2099-03-20"]))
-        self.assertEqual(self.rows(), ["2099-03-19 · Company 0 · Act 0"])
+        self.assertEqual(self.rows(), ["2099-03-19 · Company 0 · Act 0", UNDATED_WORK])
+
+    def test_the_work_search_row_takes_its_place_by_its_date(self):
+        self.change(lambda d: set_apps(d, ["2099-03-12"]))
+        app = "Today · Company 0 · Act 0"
+        for due, expected in (("2099-03-15", [app, f"2099-03-15 · {WORK}"]),
+                              ("2099-03-01", [f"Overdue · {WORK}", app]),
+                              ("", [app, UNDATED_WORK]),
+                              ("Friday", [app, UNDATED_WORK])):
+            with self.subTest(due=due):
+                self.change(lambda d: d["work_search"].update(due=due))
+                self.assertEqual(self.rows(), expected)
+        for words in ("Example action", "Example due_note", "Example note"):  # the export's own, never here
+            self.assertNotIn(words, self.due())
+
+    def test_a_work_search_date_past_seven_days_is_only_the_next_date(self):
+        self.change(lambda d: set_apps(d, ["2099-04-01"]))
+        self.change(lambda d: d["work_search"].update(due="2099-03-20"))
+        self.assertEqual(self.rows(), [])
+        self.assertIn(f"Nothing due. Next: {WORK}, 2099-03-20.", re.sub(r"<[^>]+>", "", self.due()))
+
+    def test_a_version_1_row_that_names_who_acts_says_so(self):
+        for actor, word in (("you", "you"), ("them", "them"), ("career", "career seat"), ("unknown", "unknown")):
+            with self.subTest(actor):
+                self.change(lambda d: d["applications"][0].update(next_actor=actor))
+                said = [row for row in self.rows() if "who acts" in row]
+                self.assertEqual(len(said), 1, self.rows())  # the other rows name nobody
+                self.assertIn(f"Acme Widgets · Send a follow-up note · who acts: {word} ", said[0])
+                self.assertNotIn("written", said[0])
+                self.assertNotIn("Who acts next is not in this export.", self.due())
+                self.assertEqual(panel(self.page(), "Applications").count(f"who acts: {word}"), 1)
 
     def test_nothing_due_names_the_next_date_or_says_there_is_none(self):
         self.change(lambda d: set_apps(d, ["2099-04-01"]))
@@ -100,17 +137,18 @@ class TestDue(DeskCase):
         self.index([("A1000", "rejected"), ("A1001", "withdrawn")])
         self.assertEqual(self.rows(), [
             "Today · Company 0 · Act 0 · closed in the index https://example.invalid/A1000",
-            "no date · Company 1 · Act 1 · closed in the index https://example.invalid/A1001"])
+            "no date · Company 1 · Act 1 · closed in the index https://example.invalid/A1001",
+            UNDATED_WORK])
 
     def test_open_in_both_says_nothing_new(self):
         self.change(lambda d: set_apps(d, ["2099-03-12"]))
         self.index([("A1000", "applied")])
-        self.assertEqual(self.rows(), ["Today · Company 0 · Act 0 https://example.invalid/A1000"])
+        self.assertEqual(self.rows(), ["Today · Company 0 · Act 0 https://example.invalid/A1000", UNDATED_WORK])
 
     def test_closed_in_both_is_not_in_due(self):
         self.change(lambda d: set_apps(d, ["2099-03-12"], closed=(0,)))
         self.index([("A1000", "rejected")])
-        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.rows(), [UNDATED_WORK])
         self.assertNotIn("closed in the index", self.due())
 
     def test_the_next_date_line_says_a_later_row_is_closed_in_the_index(self):

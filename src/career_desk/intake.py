@@ -3,15 +3,16 @@
 Held here and not in the schema files: the manifest picks the schema id and read_export
 takes a schema folder, so a rule that lived only in a schema could be swapped out.
 
-Every object is closed and holds all of its row's keys; steps[].unapproved is the one
-optional key and stage_buckets the one map. A refusal names the feed, the row's own key
+Every object is closed and holds all of its row's keys; the optional keys are
+steps[].unapproved and company and role in roles_without_application[];
+stage_buckets is the one map. A refusal names the feed, the row's own key
 path, a rule from a fixed set and at most an entry number: never a value, never a key
 taken from the feed.
 
 There are two contract versions, named by the manifest (loader.py). The export and the
 steps feed have a version 2 row of their own (_ROWS_V2), built beside the version 1 row and
-not over it, so that a version 1 export is read by exactly the rules it always was. The
-vocab and deadline feeds are the same in both. README.md lists every version 2 field.
+not over it, so that no version 2 rule reaches a version 1 export. The vocab and deadline
+feeds are the same in both. README.md lists every version 2 field.
 
 Vocabulary membership is not checked here (loader._join_vocab does it, over VOCAB_REFS);
 the lists a row writes out are.
@@ -373,6 +374,9 @@ def _live_rules(app, path, where):
         _need(app["channel_group"] != "", where, f"{path}.channel_group", "empty when live")
 
 
+# Who may be said to act next, in both versions.
+_ACTORS = "you|them|career|unknown"
+
 _APPLICATION = {
     "application_id": _id,
     "role_id": _id,
@@ -388,7 +392,10 @@ _APPLICATION = {
     "next_action": _phrase,
     "next_action_date": _date,
     "last_changed": _date,
-    **_fields("next_actor next_actor_source", _empty),
+    # A version 1 sender may name who acts, from the closed list, or leave it empty (version 2
+    # overrides this and refuses empty). The source beside it is free text there, so it stays empty.
+    "next_actor": _enum(_ACTORS, empty=True),
+    "next_actor_source": _empty,
 }
 _application = _obj(_APPLICATION, then=_live_rules)
 
@@ -416,7 +423,14 @@ _EXPORT = {
     **_fields("pinned_interviews_note unsent_applications_note roles_funnel_note", _phrase),
     "stage_buckets": _map(_word, _enum(_BUCKETS)),
     "applications": _list(_application, unique="application_id"),
-    "roles_without_application": _list(_obj({"pipeline_state": _enum(_STATES), "last_changed": _date})),
+    # A role with no application has no index row to take a name from, so the sender may name it:
+    # the page's Currently ineligible list reads these. Both versions take them, since the sender
+    # writes version 1 and a version 2 export would need fields it does not have. Optional, so a row
+    # without them still reads, and checked as an application's employer and title are. Which rows
+    # carry them is the sender's rule, not checked here.
+    "roles_without_application": _list(_obj({
+        "pipeline_state": _enum(_STATES), "last_changed": _date, **_fields("company role", _name),
+    }, optional=("company", "role"))),
     "interviews": _list(_obj({"date": _date})),
     "conversations": _list(_obj({"date": _date})),
     "display": _obj({}),
@@ -451,7 +465,7 @@ _export = _obj(_EXPORT)
 # ---- export, version 2 ----
 
 # Who acts next. A blank on the record crosses as "unknown", so an empty string is refused.
-_actor = _enum("you|them|career|unknown")
+_actor = _enum(_ACTORS)
 
 
 def _written_rules(row, path, where):

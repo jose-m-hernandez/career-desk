@@ -112,6 +112,17 @@ class TestMissingKeyBehindAnotherFault(V2Case):
         run = run_desk(self.export, "render", "--out", str(self.tmp / "out"))
         self.assertEqual((run.returncode, run.stderr), (2, "refused: export: counts: missing key in export.json\n"))
 
+    def test_a_long_integer_does_not_hide_it(self):
+        # It can fail only on a Python that limits the digits of an integer.
+        path = self.export / "export.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        del doc["counts"]
+        doc["summary"]["pursue_now"] = "LONG"
+        # Put in as text: the same limit stops json.dumps writing an int this long.
+        path.write_text(json.dumps(doc).replace('"LONG"', "9" * 5000), encoding="utf-8")
+        run = run_desk(self.export, "render", "--out", str(self.tmp / "out"))
+        self.assertEqual((run.returncode, run.stderr), (2, "refused: export: counts: missing key in export.json\n"))
+
 
 class TestClosedValues(V2Case):
     def test_next_actor(self):
@@ -186,6 +197,57 @@ class TestClosedValues(V2Case):
             with self.subTest(new=new):
                 path.write_text(shipped.replace(old, new, 1), encoding="utf-8")
                 self.assertEqual(self.rule("applications-index.csv"), rule)
+
+
+class TestCurrentlyIneligible(V2Case):
+    """The names a role with no application may carry, in either version, and the folded list that shows them."""
+
+    ROW = ("roles_without_application", 0)
+
+    def listed(self):
+        runs, page = support.three_commands(self, self.export, self.tmp / "out")
+        self.assertEqual([r.returncode for r in runs], [0, 0, 0], [r.stderr for r in runs])
+        return support.panel(page, "Jobs: currently ineligible")
+
+    def test_a_named_role_is_listed(self):
+        """Red if version 2 refuses company or role on such a row, the view model drops either, or no list is drawn."""
+        self.change("export.json", self.ROW, {"pipeline_state": "exception_needed", "last_changed": "2099-03-07",
+                                              "company": "Example Instruments", "role": "Calibration Planner"})
+        text = self.listed()
+        self.assertIn("<summary>Currently ineligible (1)</summary>", text)
+        fold = text[text.index("<details>"):text.index("</details>")]
+        self.assertIn("<td><bdi>Example Instruments</bdi></td><td><bdi>Calibration Planner</bdi></td>", fold)
+
+    def test_none_reads_as_zero(self):
+        """Red if a role in another state is listed, or the empty list loses its count or its sentence."""
+        text = self.listed()  # the sample's one role with no application is to pursue
+        self.assertIn("<summary>Currently ineligible (0)</summary>", text)
+        self.assertIn('<p class="quiet">No role in this export is marked Currently ineligible.</p>', text)
+        self.assertNotIn("<table", text)
+
+    def test_a_named_role_is_listed_from_version_1(self):
+        """Red if version 1 refuses company or role on such a row, or the view model drops either there."""
+        support.use_fixture(self.export, "export-steps")  # its one role with no application is to pursue
+        self.change("export.json", self.ROW, {"pipeline_state": "exception_needed", "last_changed": "2099-03-07",
+                                              "company": "Example Instruments", "role": "Calibration Planner"})
+        text = self.listed()
+        self.assertIn("<summary>Currently ineligible (1)</summary>", text)
+        self.assertIn("<td><bdi>Example Instruments</bdi></td><td><bdi>Calibration Planner</bdi></td>", text)
+
+    def test_a_third_key_is_refused(self):
+        """Red if either version's row stops being closed."""
+        for fixture in ("export-v2", "export-steps"):
+            support.use_fixture(self.export, fixture)
+            self.assertIsNone(self.rule("export.json"))  # control
+            self.refused("export.json", self.ROW + ("location",), "Example City", "unexpected key")
+
+    def test_a_value_that_is_not_a_name_is_refused(self):
+        """Red if company or role is taken unchecked, or checked as anything looser than a name."""
+        for fixture in ("export-v2", "export-steps"):
+            support.use_fixture(self.export, fixture)
+            for key in ("company", "role"):
+                for bad in (7, None, ["Example Instruments"], "Example: Instruments"):
+                    self.refused("export.json", self.ROW + (key,), bad, "name label")
 
 
 class TestFaults(V2Case):
