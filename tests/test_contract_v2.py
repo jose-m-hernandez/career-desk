@@ -7,11 +7,13 @@ one thing.
 """
 
 import json
+import re
 import unittest
 
 import support
 from support import PLANT, ROOT, ExportCase, run_desk
 
+from career_desk import intake, words
 from career_desk.loader import read_export
 
 AGREES = ROOT / "fixtures" / "export-v2"
@@ -248,6 +250,59 @@ class TestCurrentlyIneligible(V2Case):
             for key in ("company", "role"):
                 for bad in (7, None, ["Example Instruments"], "Example: Instruments"):
                     self.refused("export.json", self.ROW + (key,), bad, "name label")
+
+
+class TestFixedWords(V2Case):
+    """Interview kind, status and medium, send state and priority: one word of a list, or empty."""
+
+    def page(self):
+        runs, page = support.three_commands(self, self.export, self.tmp / "out")
+        self.assertEqual([r.returncode for r in runs], [0, 0, 0])
+        return page
+
+    def panel(self, page, title):
+        """The text of the cells of one panel's last table, row by row, its head first."""
+        section = next(s for s in page.split("<section")[1:] if title in s)
+        return [re.sub(r"<[^>]+>", "|", row) for row in section.split("<tr")[1:]]
+
+    def test_the_page_shows_the_words(self):
+        page = self.page()
+        interview = self.panel(page, "Jobs: pinned interviews")[-1]
+        for shown in ("Hiring manager call", "Scheduled", "Video"):
+            self.assertIn("|%s|" % shown, interview)
+        self.assertIn("|Ready to send|", self.panel(page, "Jobs: unsent applications")[-1])
+        live = self.panel(page, "Jobs: funnel and live applications")
+        self.assertTrue(any("|Priority|" in row for row in live))
+        self.assertEqual([sum("|%s|" % rank in row for row in live) for rank in ("P1", "P2", "P3")], [1, 1, 0])  # P3 is closed
+
+    def test_every_word_of_every_list_has_page_words(self):
+        for names, shown in ((intake._INTERVIEW_KINDS, words.INTERVIEW_KIND_WORDS),
+                             (intake._INTERVIEW_STATUSES, words.INTERVIEW_STATUS_WORDS),
+                             (intake._MEDIA, words.MEDIUM_WORDS), (intake._SEND_STATES, words.SEND_STATE_WORDS)):
+            self.assertEqual(names.split("|"), list(shown))
+
+    def test_empty_words_read_as_a_dash_and_no_priority_means_no_column(self):
+        """What a sender that leaves the five fields shut writes: the page it had before they opened."""
+        for name in ("kind", "status", "medium"):
+            self.change("export.json", ("pinned_interviews", 0, name), "")
+        self.change("export.json", UNSENT + ("send_state",), "")
+        target = self.export / "export.json"
+        doc = json.loads(target.read_text(encoding="utf-8"))
+        for app in doc["applications"]:
+            del app["priority"]
+        target.write_text(json.dumps(doc), encoding="utf-8")
+        page = self.page()
+        self.assertNotIn(">Priority<", page)
+        for shown in ("Hiring manager call", "Video", "Ready to send"):
+            self.assertNotIn(shown, "".join(self.panel(page, "Jobs: pinned interviews")
+                                           + self.panel(page, "Jobs: unsent applications")))
+
+    def test_version_2_refuses_a_word_off_the_list(self):
+        for path, near in ((("pinned_interviews", 0, "kind"), "offer"), (("pinned_interviews", 0, "status"), "held"),
+                           (("pinned_interviews", 0, "medium"), "email"), (UNSENT + ("send_state",), "sent"),
+                           (APP + ("priority",), "P4")):
+            for bad in (near, "Example Person", None):
+                self.refused("export.json", path, bad, "enum")
 
 
 class TestFaults(V2Case):

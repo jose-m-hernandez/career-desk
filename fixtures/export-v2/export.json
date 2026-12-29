@@ -24,6 +24,7 @@
   "applications": [
     {
       "application_id": "A4071",
+      "priority": "P1",
       "role_id": "R4071",
       "sent_at": "2099-02-22",
       "channel_group": "direct",
@@ -44,6 +45,7 @@
     },
     {
       "application_id": "A0382",
+      "priority": "P2",
       "role_id": "R0382",
       "sent_at": "2099-02-22",
       "channel_group": "recruiter",
@@ -64,6 +66,7 @@
     },
     {
       "application_id": "A0383",
+      "priority": "P3",
       "role_id": "R0382",
       "sent_at": "2099-02-10",
       "channel_group": "marketplace",
@@ -121,9 +124,9 @@
     {
       "date": "2099-03-12",
       "start_time_pt": "10:00",
-      "kind": "",
-      "status": "",
-      "medium": "",
+      "kind": "hm_screen",
+      "status": "scheduled",
+      "medium": "video",
       "company": "Globex Gadgets",
       "application_id": "A0382",
       "role_id": ""
@@ -134,7 +137,7 @@
       "role_id": "R2915",
       "employer_canonical": "Initech Sprockets",
       "title_canonical": "Sprocket Planner",
-      "send_state": "",
+      "send_state": "prepared",
       "next_action": "Send the application",
       "next_action_date": "2099-03-15",
       "next_actor": "you",

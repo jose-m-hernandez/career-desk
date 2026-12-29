@@ -27,7 +27,8 @@ from .funnel import stage_label
 from .funnel_page import stage_funnel_panel
 from .jobs_core import view_model
 from .loader import EXPORT_SCHEMA, INDEX_SCHEMA
-from .words import ABOUT, ACTOR_WORDS, stage_name, stage_word
+from .words import (ABOUT, ACTOR_WORDS, INTERVIEW_KIND_WORDS, INTERVIEW_STATUS_WORDS, MEDIUM_WORDS, SEND_STATE_WORDS,
+                    stage_name, stage_word)
 
 DASH = "\u2013"
 _PLAIN_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -197,6 +198,11 @@ def _who_cells(c, row, second):
     return _td(c.text(ACTOR_WORDS.get(actor, actor)), "nw") + _td(c.text(row.get("next_action_written")), "nw")
 
 
+def _worded(c, words, code):
+    """A cell for one of the fixed words (words.py). A withheld or empty value reads as a dash."""
+    return _td(c.text(words.get(code, code)))
+
+
 def _funnel_panel(model, entry, now, c, app_ids=None, unlisted="not in the index"):
     """app_ids is the application ids the index has, or None: show the export's own (version 1, no index)."""
     f = model["jobs_funnel"]
@@ -221,6 +227,7 @@ def _funnel_panel(model, entry, now, c, app_ids=None, unlisted="not in the index
         ("Live by stage", _td(_pairs(c, by_word) if by_word else DASH)),
     ]
     second = "counts" in model
+    ranked = any("priority" in r for r in f["live"])  # no column when the export names no priority
     live = []
     for r in f["live"]:
         ident = r.get("application_id")
@@ -228,10 +235,12 @@ def _funnel_panel(model, entry, now, c, app_ids=None, unlisted="not in the index
         stage = c.text(stage_word(r["stage"])) if r.get("stage") else DASH
         live.append(
             f'<tr>{_td(shown, "mono")}{_td(c.name(r["company"]))}{_td(c.name(r["role"]))}'
+            f'{_td(c.text(r.get("priority")), "nw") if ranked else ""}'
             f'{_td(stage)}{_td(c.text(r["last_event_at"]), "nw")}{_td(c.num(r["days_since_last_event"]), "nw")}'
             f'{_td(c.text(r["next_action"]), "brk")}{_td(c.text(r["next_action_date"]), "nw")}{_who_cells(c, r, second)}</tr>'
         )
-    head = ["Application", "Company", "Role", "Stage", "Last event", "Days", "Next action", "Next date"]
+    head = ["Application", "Company", "Role", *(["Priority"] if ranked else []), "Stage", "Last event", "Days",
+            "Next action", "Next date"]
     head += _WHO_HEAD if second else []
     live_table = _rows_table(head, live, "Scroll sideways for the days and next-action columns.",
                              "No live applications in this export.")
@@ -274,8 +283,9 @@ def _pinned_panel(model, entry, now, c):
     rows = []
     for r in model["pinned_interviews"]:
         date, time = _local_interview(r.get("date"), r.get("start_time_pt"))
-        rows.append(f'<tr>{_td(c.text(date), "nw")}{_td(c.text(time), "nw")}{_td(c.text(r.get("kind")))}'
-                    f'{_td(c.text(r.get("status")))}{_td(c.name(r.get("company")))}{_td(c.text(r.get("medium")))}</tr>')
+        rows.append(f'<tr>{_td(c.text(date), "nw")}{_td(c.text(time), "nw")}{_worded(c, INTERVIEW_KIND_WORDS, r.get("kind"))}'
+                    f'{_worded(c, INTERVIEW_STATUS_WORDS, r.get("status"))}{_td(c.name(r.get("company")))}'
+                    f'{_worded(c, MEDIUM_WORDS, r.get("medium"))}</tr>')
     table = _rows_table(["Date", "Time", "Kind", "Status", "Company", "Medium"], rows,
                         "Scroll sideways for the company and medium columns.", "No pinned interviews in this export.")
     return P._panel("Jobs: pinned interviews", _src(entry, now), table + f'\n<p class="quiet" style="margin-top:8px">{c.text(model["pinned_interviews_note"])}</p>')
@@ -291,7 +301,7 @@ def _unsent_panel(model, entry, now, c, index_roles=None, unlisted="not in the i
 
     rows = [
         f'<tr>{_td(role(r), "mono")}{_td(c.name(r.get("employer_canonical")))}{_td(c.name(r.get("title_canonical")))}'
-        f'{_td(c.text(r.get("send_state")))}{_td(c.text(r.get("next_action")), "brk")}{_td(c.text(r.get("next_action_date")), "nw")}'
+        f'{_worded(c, SEND_STATE_WORDS, r.get("send_state"))}{_td(c.text(r.get("next_action")), "brk")}{_td(c.text(r.get("next_action_date")), "nw")}'
         f'{_who_cells(c, r, second)}</tr>'
         for r in model["unsent_applications"]
     ]
