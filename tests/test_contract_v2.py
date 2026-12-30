@@ -6,6 +6,7 @@ do not make its total. Each refusal starts from a copy of the agreeing sample an
 one thing.
 """
 
+import datetime
 import json
 import re
 import unittest
@@ -15,6 +16,9 @@ from support import PLANT, ROOT, ExportCase, run_desk
 
 from career_desk import intake, words
 from career_desk.loader import read_export
+from career_desk.page import build_page
+
+NOW = datetime.datetime(2099, 3, 12, 12, 0)
 
 AGREES = ROOT / "fixtures" / "export-v2"
 APP = ("applications", 0)
@@ -410,6 +414,54 @@ class TestFaults(V2Case):
                 self.change("export.json", path, value)
                 self.assertIn(words, run_desk(self.export).stdout)
                 (self.export / "export.json").write_text(shipped, encoding="utf-8")
+
+
+class TestAnIndexWhoseStampDoesNotRead(V2Case):
+    """Fault (a): an index the page refuses for its stamp is not read by the join either.
+
+    The shipped stamp is the control: the index reads, so an empty trail for an id it does not
+    list is counted in Sources. With the stamp unreadable, the trail is refused as unknown, as it
+    is with no index at all, and Sources does not count it.
+    """
+
+    def setUp(self):
+        super().setUp()
+        path = self.export / "manifest.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["feeds"].append({"name": "trail-A9999", "file": "trail-A9999.csv", "schema": "trail",
+                              "application_id": "A9999", "freshness": "2099-03-10T09:00:00Z"})
+        path.write_text(json.dumps(data), encoding="utf-8")
+        (self.export / "trail-A9999.csv").write_text("id,when,kind,evidence,sha256,corrects\n", encoding="utf-8")
+
+    def page(self):
+        return build_page(self.env(), support.SCHEMA_DIR, NOW)[0]
+
+    def test_a_refused_stamp_joins_no_index_row(self):
+        self.assertIsNone(self.rule("trail-A9999.csv"))  # control: the index reads, so the trail is an orphan
+        self.assertIn("trail: 1 empty file matches no application", self.page())
+        support.edit_row(self.export, 0, freshness="yesterday")  # row 0 is the index
+        self.assertIn('rule <span class="mono">freshness</span>', self.page())  # control: the index is refused
+        self.assertNotIn("empty file matches", self.page())
+        self.assertEqual(self.rule("trail-A9999.csv"), "unknown application_id")
+
+
+class TestTwoIndexFeeds(V2Case):
+    """Fault (b): a view takes one applications index. With two named, both are refused and the page says so."""
+
+    def test_both_index_entries_are_refused_and_named(self):
+        path = self.export / "manifest.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["feeds"].append(dict(data["feeds"][0], name="applications-index-again"))
+        path.write_text(json.dumps(data), encoding="utf-8")
+        line = "refused: the manifest names more than one applications-index feed; ask for a fresh export\n"
+        run = run_desk(self.export, "render", "--out", str(self.tmp / "out"))
+        self.assertEqual((run.returncode, run.stderr), (2, line))
+        _, entries = read_export(self.env())
+        index = [e for e in entries if e.schema == "applications-index"]
+        self.assertEqual([(e.state, e.rule) for e in index], [("refused", "applications-index feed")] * 2)
+        shown = support.panel(build_page(self.env(), support.SCHEMA_DIR, NOW)[0], "Applications")
+        self.assertIn("Refused.", shown)
+        self.assertNotIn("<table", shown)
 
 
 if __name__ == "__main__":

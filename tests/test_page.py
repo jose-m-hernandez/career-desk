@@ -1,6 +1,9 @@
+import csv
 import datetime
+import html
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -11,7 +14,7 @@ from support import ExportCase, move_out
 
 from career_desk.contract import Refusal
 from career_desk.loader import ENV_VAR
-from career_desk.page import build_page, render
+from career_desk.page import _link_cell, build_page, render
 
 NOW = datetime.datetime(2099, 6, 1, 12, 0)  # fixture stamps are in 2099
 
@@ -173,9 +176,42 @@ class TestPage(ExportCase):
         self.assertIn(f'<td class="brk"><bdi>{cells[3]}</bdi></td>', self.page(select="A4071"))
 
     def test_no_href_no_script_no_remote(self):
+        # The only href is one posting anchor per index row, each with its rel; nothing else is a link.
         text = self.page()
-        for banned in ("href=", "<script", "src=", "http://", "@import", "url("):
+        with (self.export / "applications-index.csv").open(encoding="utf-8", newline="") as handle:
+            links = [row["link"] for row in csv.DictReader(handle) if row["link"]]
+        anchors = re.findall(r'<a href="([^"]*)" rel="noopener noreferrer">([^<]*)</a>', text)
+        self.assertEqual(text.count("href="), len(anchors))
+        self.assertEqual(len(anchors), len(links))
+        for href, label in anchors:
+            self.assertEqual(href, label)  # the link text is the URL itself
+        self.assertEqual({href for href, _ in anchors}, {html.escape(link, quote=True) for link in links})
+        for banned in ("<script", "src=", "http://", "@import", "url("):
             self.assertNotIn(banned, text)
+
+    def test_a_link_that_fails_the_url_rule_is_drawn_as_text(self):
+        long = "https://example.invalid/" + "a" * (301 - len("https://example.invalid/"))
+        self.assertEqual(len(long), 301)
+        cases = {
+            "http": "http://example.invalid/acme/1",
+            "javascript": "javascript:alert(1)",
+            "query": "https://example.invalid/acme/1?ref=1",
+            "fragment": "https://example.invalid/acme/1#top",
+            "user": "https://user@example.invalid/acme/1",
+            "port": "https://example.invalid:8443/acme/1",
+            "backslash": "https://example.invalid/acme\\1",
+            "301 characters": long,
+        }
+        for label, value in cases.items():
+            with self.subTest(label):
+                self.assertEqual(_link_cell(value), f'<td class="linkish brk">{html.escape(value, quote=True)}</td>')
+
+    def test_a_quote_in_the_path_is_escaped_in_the_attribute(self):
+        value = 'https://example.invalid/acme"1'
+        self.assertEqual(
+            _link_cell(value),
+            '<td class="linkish brk"><a href="https://example.invalid/acme&quot;1" rel="noopener noreferrer">'
+            "https://example.invalid/acme&quot;1</a></td>")
 
     # a planted extra file is not read
     def test_planted_file_is_not_read(self):

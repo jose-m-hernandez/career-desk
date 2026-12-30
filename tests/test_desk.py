@@ -385,6 +385,26 @@ class TestApplications(DeskCase):
                 # "pursue" is also an English verb, in the funnel's own sentence
                 self.assertEqual(RAW_CODE.findall(words_of(self.page()).replace("marked to pursue", "")), [])
 
+    def test_the_index_path_shows_sent_and_a_priority_only_when_one_is_named(self):
+        self.index([("A4071", "applied"), ("A0382", "technical")])
+
+        def cells_of(app_id):
+            shown = panel(self.page(), "Applications")
+            heads = re.findall(r"<th>(.*?)</th>", shown)
+            row = re.search(rf'<tr[^>]*>(<td class="mono">{app_id}</td>.*?)</tr>', shown, re.S).group(1)
+            return dict(zip(heads, [re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]))
+
+        self.assertNotIn("Priority", cells_of("A4071"))  # control: no row names a priority
+        self.assertEqual(cells_of("A4071")["Sent"], "2099-02-22")
+        self.change(lambda d: d["applications"][0].update(priority="P1", sent_at="2099-02-03"))
+        self.assertEqual(cells_of("A4071")["Priority"], "P1")
+        self.assertEqual(cells_of("A4071")["Sent"], "2099-02-03")
+        support.unruled(self)  # intake allows only the priority words: the page's own withholding is what is tested
+        self.change(lambda d: d["applications"][0].update(priority="$5,000"))
+        self.assertNotIn("$5,000", panel(self.page(), "Applications"))  # money-shaped text is withheld, as on the desk path
+        self.change(lambda d: d["applications"][0].update(priority="P1"))
+        self.assertEqual(cells_of("A0382")["Priority"], "\u2013")  # a row that names none shows a dash
+
     def next_cells(self):
         row = '<td class="mono">([AR][0-9]+)</td><td>.*?</td><td>.*?</td><td[^>]*>(.*?)</td>'
         return dict(re.findall(row, panel(self.page(), "Applications")))
