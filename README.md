@@ -48,7 +48,16 @@ names the rule. On the page it does not name the contents of any cell.
 - **A missing feed is never a zero.** The page says "No feed found" and shows
   no number for it. When the manifest names no steps feed at all, the
   Application steps panel says "No application steps feed delivered."
-- **What is due comes first.** The page opens on a "Due" block: open rows with a
+- **The top of the page is four lines.** "At a glance" says how many items are
+  overdue or due today and the next date after that, the soonest interview still
+  to come, the days left to the deadline and to the target offer date, and how
+  many applications are live and how many of those have no next step. Days are counted from the rendering machine's own
+  day. When nothing is due it reads "Nothing is overdue or due today." and adds
+  how many open items have no date; with no interview ahead it reads "No upcoming
+  interview in this export." Further interviews ahead are counted as "more after
+  it", or "more upcoming" when one is at the same date and time. Without a deadline feed that read, the deadline is
+  "not known", never a number.
+- **What is due comes next.** The "Due" block lists open rows with a
   next action or a next date, and one row for the weekly work-search action,
   overdue first, then today, then the next seven days, then rows with no date.
   Five rows show and the rest fold under "N more". The work-search row reads
@@ -58,6 +67,13 @@ names the rule. On the page it does not name the contents of any cell.
   says "closed in the index". A version 2 row says who acts and when the action
   was written. A version 1 export may say who acts on an application, and a row
   that names someone shows it; when no application does, the page says so.
+- **Interviews sit under Due**, ahead of the applications.
+- **Applications without an index.** When the manifest lists no
+  `applications-index.csv`, the Applications table is drawn from the export's own
+  rows and says so. It has the sent date, and a priority when the export names
+  one, but no link and no trail, because the export carries neither. A version 2
+  id reads "not checked" there. An index that is listed but missing or refused is
+  still shown as missing or refused, never replaced by the export's rows.
 - **Open applications first.** They are listed by next date, then those with no
   next step ("no next step" where the export's row for it is empty, "next step
   not known" where the export has no row for it); a version 1 row that names who
@@ -88,8 +104,12 @@ names the rule. On the page it does not name the contents of any cell.
 - **Times are local.** The page and the plain read command show them in the zone
   of the machine that runs them, with the zone's short name. A date with no time
   of day is shown as it is. A pinned interview time that cannot be converted (one
-  given with no date, say) stays as given, marked PT. `dump` prints the view
-  model's own values, which do not move with the zone.
+  given with no date, say) stays as given, marked PT. When the zone data is
+  missing, a given Pacific time is shown as given with "time zone could not be
+  converted", and it is not called past by its date alone: it counts as possibly
+  ahead while its date is today or the day before, since a zone east of Pacific
+  can still have it ahead. `dump` prints the view model's own values, which do
+  not move with the zone.
 - **The Application steps panel draws no id from its feed and names no file.**
   An application the index does not list is shown by its place in the feed
   ("Application 3, not in the index"). `dump` likewise gives that place and no

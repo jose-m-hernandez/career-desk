@@ -1,4 +1,4 @@
-"""The desk's own reading of the feeds: what is due, which sources need a look,
+"""The desk's own reading of the feeds: the top lines, what is due, which sources need a look,
 which rows match no application, and which counts disagree or do not add up.
 Same page rules as page.py: every cell escaped, no script, no link.
 
@@ -12,10 +12,10 @@ from . import page as P
 from .contract import _DATE, _OPAQUE_ID, Refusal, index_ids, index_row
 from .deadline import build_deadline
 from .jobs_core import view_model
-from .jobs_page import _Cells
+from .jobs_page import _Cells, interview_start
 from .loader import EXPORT_SCHEMA, INDEX_SCHEMA, TRAIL_SCHEMA, VOCAB_SCHEMA
 from .steps import STEPS_SCHEMA
-from .words import ACTOR_WORDS, stage_word
+from .words import ACTOR_WORDS, INTERVIEW_KIND_WORDS, MEDIUM_WORDS, stage_word
 
 DUE_DAYS = 7
 DUE_ROWS = 5  # shown open; the rest of what is due folds under them
@@ -436,7 +436,159 @@ def due(entries, model, now):
     return mark(due_panel(entries, model, now), entries, schemas, now)
 
 
+# ---- at a glance ----
+
+def _in_days(day, today):
+    """How far off a day is, in words."""
+    n = (day - today).days
+    if n == 0:
+        return "today"
+    count = f"{abs(n)} day" + ("" if abs(n) == 1 else "s")
+    return f"in {count}" if n > 0 else f"{count} ago"
+
+
+def _due_line(entries, model, today, cells):
+    """What is late or due, from the rows the Due panel lists, and the next date after that.
+
+    An open item with an action and no date is counted, so that "nothing is due" never hides one.
+    """
+    rows = due_rows(entries, model)
+    late = sum(r[0] is not None and r[0] < today for r in rows)
+    now_due = sum(r[0] == today for r in rows)
+    said = [f"{late} overdue"] if late else []
+    if now_due:
+        said.append(f"{now_due} due today")
+    line = ", ".join(said) + "." if said else "Nothing is overdue or due today."
+    later = next((r for r in rows if r[0] is not None and r[0] > today), None)
+    if later is not None:
+        what = P.e(later[2]) if later[4] is None else cells.name(later[1])  # the work-search row has no company
+        line += f" Next: {what}, {later[0].isoformat()} ({_in_days(later[0], today)})."
+    elif not said:
+        line += " No next date is on record."
+    undated = sum(r[0] is None and r[4] is not None for r in rows)
+    if undated:
+        line += f" {undated} open {'item has' if undated == 1 else 'items have'} no date."
+    return f'<span class="fail">{line}</span>' if late else line
+
+
+def _unconverted(row):
+    """A Pacific date and time that reads but cannot be placed on the clock: the zone data is missing."""
+    try:
+        datetime.datetime.strptime(f"{row.get('date')} {row.get('start_time_pt')}", "%Y-%m-%d %H:%M")
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def _interview_line(model, now, cells):
+    """The soonest pinned interview still to come. One with no time counts through the end of its day.
+
+    A timed one that cannot be converted is not past by its date alone. A Pacific day one back may still
+    be ahead in a zone east of Pacific, so it is shown as given, with its time and that the zone was not
+    converted. Two days back it cannot be: a local day starts no earlier than 10:00 UTC the day before, and
+    a Pacific day ends at 08:00 UTC the day after. The 10:00 and 08:00 are the widest zone offsets (UTC+14
+    and UTC-8), so this is a bound, not a guess about the sender's zone.
+    """
+    here = P._in_zone(now)
+    ahead, past = [], 0
+    for row in model["pinned_interviews"]:
+        start = interview_start(row.get("date"), row.get("start_time_pt"))
+        unsure = start is None and _unconverted(row)
+        day = start.date() if start is not None else _day(row.get("date"))
+        if day is None:
+            continue  # one with no date is neither ahead nor past: the panel below lists it
+        if unsure:
+            if (here.date() - day).days <= 1:
+                ahead.append((day, True, None, len(ahead), row, True))
+            else:
+                past += 1
+            continue
+        if day < here.date() if start is None else start < here:
+            past += 1
+            continue
+        ahead.append((day, start is None, start, len(ahead), row, False))
+    if not ahead:
+        gone = f" {past} listed {'is' if past == 1 else 'are'} past." if past else ""
+        return f"No upcoming interview in this export.{gone}"
+    chosen = min(ahead, key=lambda x: (x[0], x[1], x[2] or here, x[3]))
+    day, untimed, start, _, row, unsure = chosen
+    if unsure:  # as the sender wrote it; no "in N days", since it cannot be placed against now
+        when, gap = f"{day.isoformat()} {row.get('start_time_pt')} PT, time zone could not be converted", ""
+    else:
+        when = day.isoformat() if untimed else f"{start:%Y-%m-%d %H:%M} {start.tzname()}"
+        gap = f" ({_in_days(day, here.date())})"
+    parts = [f"Next interview: {P.e(when)}{gap}", cells.name(row.get("company"))]
+    for words, code in ((INTERVIEW_KIND_WORDS, row.get("kind")), (MEDIUM_WORDS, row.get("medium"))):
+        if code:  # empty until the sender sends the word
+            parts.append(cells.text(words.get(code, code)))
+    if len(ahead) > 1:
+        # Another at the same date and time is not after this one: "upcoming" is true of all of them.
+        tied = any(a[:3] == chosen[:3] for a in ahead if a is not chosen)
+        parts.append(f"{len(ahead) - 1} more {'upcoming' if tied else 'after it'}")
+    return " · ".join(parts)
+
+
+def _days_left(name, date, today):
+    day = _day(date)
+    if day is None:
+        return f"{name}: no date set."
+    left = (day - today).days
+    if left > 0:
+        said = f"{left} day{'' if left == 1 else 's'} left"
+    else:
+        said = "today" if left == 0 else f"passed {_in_days(day, today)}"
+    return f"{name}: {day.isoformat()}, {said}."
+
+
+def _deadline_line(entries, today):
+    entry = _only(entries, P.DEADLINE_SCHEMA)
+    if entry is None or entry.state != "ok":
+        return "Deadline: not known, no deadline feed was read."
+    feed = entry.rows[0]
+    return f'{_days_left("Deadline", feed["hard_date"], today)} {_days_left("Target offer date", feed["working_target"], today)}'
+
+
+def _live_line(model, cells):
+    """How many are live, how many of those say nothing about what is next, and the offers."""
+    live = [a for a in model["applications"] if a.get("bucket") == "live" and not _is_closed(a)]
+    blank = sum(not (a.get("next_action") or a.get("next_action_date")) for a in live)
+    offers = (model["funnel"].get("offered") or {}).get("count")
+    unsaid = f" With no next step: {blank}." if blank else ""
+    return f"Live applications: {len(live)}.{unsaid} Offers: {cells.text(offers)}."
+
+
+def glance(entries, model, now):
+    """The first panel: what is due, the next interview, the days left, and how many are live."""
+    title = "At a glance"
+    if model is None:
+        body = "<p>Not known: no jobs export was read.</p>"
+    else:
+        today, cells = P._in_zone(now).date(), _Cells()
+        body = _due_list(f"<li>{line}</li>" for line in (
+            _due_line(entries, model, today, cells), _interview_line(model, now, cells), _deadline_line(entries, today),
+            _live_line(model, cells)))
+    schemas = (EXPORT_SCHEMA, VOCAB_SCHEMA, INDEX_SCHEMA, P.DEADLINE_SCHEMA)  # the index matches rows for the due line
+    return mark(P._panel(title, "Source: the export and deadline feeds.", body), entries, schemas, now)
+
+
 # ---- applications order ----
+
+def _next_step(app, cells, second):
+    """((no real step, sort key), cell html) for one export row, or None when it says nothing.
+
+    A version 1 row may name who acts and give no step: its cell says so, or nothing on the page
+    would. It sorts with the undated steps. Version 2 names someone on every row, so there the
+    name alone says nothing.
+    """
+    date, action = app.get("next_action_date"), app.get("next_action")
+    if date or action:
+        day = _day(date)
+        word = day.isoformat() if day else "no date"
+        return (False, (day is None, day or datetime.date.max)), f"{word} · {cells.text(action)}{_who(app, second)}"
+    if not second and app.get("next_actor"):
+        return (True, (True, datetime.date.max)), f"no next step{_who(app, second)}"
+    return None
+
 
 def next_steps(rows, model):
     """{index id: (sort key, cell html)}. A row the export says nothing about has no entry.
@@ -445,9 +597,7 @@ def next_steps(rows, model):
     keeps the smallest sort key, so the earliest date, a dated step over an undated one, and on
     a tie the first in file order.
 
-    A version 1 row may name who acts and give no step: its cell says so, or nothing on the page
-    would, and any real step for the same index row replaces it. It sorts with the undated steps.
-    Version 2 names someone on every row, so there the name alone says nothing.
+    Any real step for the same index row replaces a version 1 cell that only names who acts.
     """
     out = {}  # {index id: ((no real step, sort key), cell)}
     if model is None:
@@ -455,17 +605,47 @@ def next_steps(rows, model):
     cells = _Cells()
     second = "counts" in model  # _who: whether a row with nobody named still says so
     for ident, app in export_rows(rows, model):
-        date, action = app.get("next_action_date"), app.get("next_action")
-        if date or action:
-            day = _day(date)
-            word = day.isoformat() if day else "no date"
-            rank = (False, (day is None, day or datetime.date.max))
-            cell = f"{word} · {cells.text(action)}{_who(app, second)}"
-        elif not second and app.get("next_actor"):
-            rank = (True, (True, datetime.date.max))
-            cell = f"no next step{_who(app, second)}"
-        else:
-            continue
-        if ident not in out or rank < out[ident][0]:
-            out[ident] = (rank, cell)
+        step = _next_step(app, cells, second)
+        if step is not None and (ident not in out or step[0] < out[ident][0]):
+            out[ident] = step
     return {ident: (rank[1], cell) for ident, (rank, cell) in out.items()}
+
+
+def applications_panel(entry, model, now):
+    """The Applications table drawn from the export, for a manifest that lists no applications index.
+
+    The export has no link and names no trail, so there is no column for either. It is one row per
+    sent application; those not sent yet have their own panel. A version 2 id is not shown, as
+    everywhere on a page with no index to check it against.
+    """
+    cells, second = _Cells(), "counts" in model
+    ranked = any(a.get("priority") for a in model["applications"])  # no column unless one application names a priority
+    opened, closed = [], []
+    for position, app in enumerate(model["applications"]):
+        over = _is_closed(app)
+        step = None if over else _next_step(app, cells, second)
+        if over:
+            next_cell = P._td("none", "dim")
+        else:
+            next_cell = P._td("no next step", "dim nw") if step is None else P._td_html(step[1], "brk")
+        shown = "not checked" if second else cells.ident(app.get("application_id"))
+        row = (f'<tr>{P._td_html(shown, "mono")}{P._td_html(cells.name(app.get("employer_canonical")))}'
+               f'{P._td_html(cells.text(stage_word(app["latest_stage"])))}{next_cell}'
+               f'{P._td_html(cells.name(app.get("title_canonical")))}'
+               f'{P._td_html(cells.text(app.get("priority")), "nw") if ranked else ""}'
+               f'{P._td_html(cells.text(app.get("sent_at")), "nw")}{P._td_html(cells.text(app.get("last_changed")), "nw")}</tr>')
+        if over:
+            closed.append(row)
+        else:
+            opened.append(((step is None, step[0][1] if step else (True, datetime.date.max), position), row))
+    head = ["Id", "Company", "Stage", "Next step", "Role", *(["Priority"] if ranked else []), "Sent", "Last change"]
+    if opened:
+        body = P._table(head, [row for _, row in sorted(opened)], "Scroll sideways for the date columns.", "apps")
+    else:
+        body = '<p class="quiet">Nothing open.</p>'
+    if closed:
+        body += f"\n<details>\n<summary>Closed ({len(closed)})</summary>\n{P._table(head, closed, '', 'apps')}\n</details>"
+    src = (f"Source: {P.e(P._file(entry))}, {len(model['applications'])} rows. As of {P.e(P._shown(entry.freshness))}"
+           f"{P._stale_mark(entry, now)}. No applications index is delivered, so these are the export's own rows. "
+           "Open ones first, by next date.")
+    return P._panel("Applications", src, body)

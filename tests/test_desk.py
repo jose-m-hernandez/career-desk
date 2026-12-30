@@ -8,7 +8,9 @@ import json
 import os
 import re
 import shutil
+import time
 import unittest
+import zoneinfo
 from unittest import mock
 
 import support
@@ -65,6 +67,202 @@ def set_apps(doc, dates, closed=()):
     doc["funnel"]["rejections"] = {"count": len(closed)}
 
 
+class TestAtAGlance(DeskCase):
+    """The first panel. fixtures/export-jobs-deadline has every feed it reads and no applications index."""
+
+    def setUp(self):
+        super().setUp()
+        support.use_fixture(self.export, "export-jobs-deadline")
+        self.quiet()
+
+    def quiet(self):
+        """Two live applications waiting on someone else's reply: no action, no date, no interview."""
+        def change(d):
+            set_apps(d, ["", ""])
+            for app in d["applications"]:
+                app["next_action"] = ""
+            d["pinned_interviews"] = []
+            d["work_search"]["due"] = ""
+        self.change(change)
+        self.dates("2099-03-31", "2099-03-20")
+
+    def dates(self, hard, target):
+        self.change(lambda d: d.update(hard_date=hard, working_target=target), "deadline.json")
+
+    def lines(self, now=NOW):
+        items = re.findall(r"<li>(.*?)</li>", panel(self.page(now), "At a glance"))
+        return [" ".join(words_of(x).split()).replace(" ,", ",") for x in items]
+
+    def interviews(self, *rows):
+        base = {"kind": "", "status": "", "medium": "", "company": "Example Co"}
+        self.change(lambda d: d.update(pinned_interviews=[dict(base, **row) for row in rows]))
+
+    def test_with_no_interview_and_nothing_due(self):
+        self.assertEqual(self.lines(), [
+            "Nothing is overdue or due today. No next date is on record.",
+            "No upcoming interview in this export.",
+            "Deadline: 2099-03-31, 19 days left. Target offer date: 2099-03-20, 8 days left.",
+            "Live applications: 2. With no next step: 2. Offers: 1."])
+        self.assertIn("Nothing due, and no next date on record.", panel(self.page(), "Due"))
+
+    def test_it_counts_what_is_late_and_due_and_names_the_next(self):
+        def change(d):
+            set_apps(d, ["2099-03-01", "2099-03-11", "2099-03-12", "2099-03-15", ""])
+            d["work_search"]["due"] = "2099-03-13"
+        self.change(change)
+        self.assertEqual(self.lines()[0], "2 overdue, 1 due today. Next: Weekly work-search action, 2099-03-13 (in 1 day). "
+                                          "1 open item has no date.")
+        self.assertIn('<span class="fail">2 overdue', panel(self.page(), "At a glance"))
+        self.change(lambda d: (set_apps(d, ["2099-04-20", "", ""]), d["work_search"].update(due="")))
+        self.assertEqual(self.lines()[0], "Nothing is overdue or due today. Next: Company 0, 2099-04-20 (in 39 days). "
+                                          "2 open items have no date.")
+        self.assertNotIn('class="fail"', panel(self.page(), "At a glance"))
+
+    def test_a_live_application_with_no_next_step_is_said(self):
+        def change(d):  # the third is closed: it is not live, and nobody waits for its next step
+            set_apps(d, ["", "2099-04-20", ""], closed=(2,))
+            for n in (0, 2):
+                d["applications"][n]["next_action"] = ""
+        self.change(change)
+        self.assertEqual(self.lines()[3], "Live applications: 2. With no next step: 1. Offers: 1.")
+
+    def test_the_soonest_interview_still_to_come(self):
+        """NOW is noon UTC: 04:00 in the sender's zone."""
+        self.interviews({"date": "2099-03-20", "start_time_pt": "09:00", "company": "Later Co"},
+                        {"date": "2099-03-12", "start_time_pt": "03:00", "company": "Over Co"},
+                        {"date": "2099-03-12", "start_time_pt": "10:00", "kind": "hm_screen", "status": "scheduled",
+                         "medium": "video"})
+        self.assertEqual(self.lines()[1], "Next interview: 2099-03-12 17:00 UTC (today) · Example Co · Hiring manager call "
+                                          "· Video · 1 more after it")
+        self.interviews({"date": "2099-03-13", "start_time_pt": ""})
+        self.assertEqual(self.lines()[1], "Next interview: 2099-03-13 (in 1 day) · Example Co")
+        self.interviews({"date": "2099-03-12", "start_time_pt": ""})
+        self.assertEqual(self.lines()[1], "Next interview: 2099-03-12 (today) · Example Co")
+
+    def test_past_interviews_are_not_the_next_one(self):
+        self.interviews({"date": "2099-03-12", "start_time_pt": "03:00"}, {"date": "2099-03-11", "start_time_pt": ""})
+        self.assertEqual(self.lines()[1], "No upcoming interview in this export. 2 listed are past.")
+        self.interviews({"date": "2099-03-11", "start_time_pt": ""})
+        self.assertEqual(self.lines()[1], "No upcoming interview in this export. 1 listed is past.")
+
+    def test_interviews_at_the_same_time_are_more_upcoming_not_after(self):
+        self.interviews({"date": "2099-03-12", "start_time_pt": "10:00", "company": "Tie A"},
+                        {"date": "2099-03-12", "start_time_pt": "10:00", "company": "Tie B"})
+        self.assertEqual(self.lines()[1], "Next interview: 2099-03-12 17:00 UTC (today) · Tie A · 1 more upcoming")
+
+    def test_a_pacific_time_that_cannot_be_converted_is_not_called_past(self):
+        """With no Pacific zone data, 19:30 PT on the 12th is still ahead at 02:00 UTC on the 13th, so it keeps
+        its date and time and says the zone was not converted. On the 11th it cannot be ahead in any zone."""
+        self.interviews({"date": "2099-03-12", "start_time_pt": "19:30", "company": "Zone Co"})
+        with mock.patch("zoneinfo.ZoneInfo", side_effect=zoneinfo.ZoneInfoNotFoundError("no zone data")):
+            now = datetime.datetime(2099, 3, 13, 2, 0)
+            self.assertEqual(self.lines(now)[1],
+                             "Next interview: 2099-03-12 19:30 PT, time zone could not be converted · Zone Co")
+            self.interviews({"date": "2099-03-11", "start_time_pt": "19:30"})
+            self.assertEqual(self.lines(now)[1], "No upcoming interview in this export. 1 listed is past.")
+
+    def test_the_days_left(self):
+        for hard, target, said in (
+                ("2099-03-12", "2099-03-11", "Deadline: 2099-03-12, today. Target offer date: 2099-03-11, passed 1 day ago."),
+                ("2099-03-13", "2099-03-02", "Deadline: 2099-03-13, 1 day left. Target offer date: 2099-03-02, passed 10 days ago.")):
+            self.dates(hard, target)
+            self.assertEqual(self.lines()[2], said)
+        self.change(lambda d: d.update(working_target=None, working_target_kind="", working_target_meaning=""), "deadline.json")
+        self.assertTrue(self.lines()[2].endswith("Target offer date: no date set."), self.lines()[2])
+
+    def test_the_days_left_count_from_the_local_day(self):
+        """At 02:00 UTC on the 13th it is still the 12th in the sender's zone."""
+        now = datetime.datetime(2099, 3, 13, 2, 0)
+        self.assertIn("18 days left", self.lines(now)[2])
+        with mock.patch.dict(os.environ, {"TZ": "America/Los_Angeles"}):
+            time.tzset()
+            try:
+                self.assertIn("19 days left", self.lines(now)[2])
+            finally:
+                os.environ["TZ"] = "UTC"
+                time.tzset()
+
+    def test_a_deadline_feed_that_did_not_read_is_never_a_number(self):
+        (self.export / "deadline.json").write_text("{", encoding="utf-8")
+        self.assertEqual(self.lines()[2], "Deadline: not known, no deadline feed was read.")
+        self.assertIn("deadline is refused", panel(self.page(), "At a glance"))
+
+    def test_no_export_read_says_not_known(self):
+        (self.export / "export.json").write_text("{", encoding="utf-8")
+        shown = panel(self.page(), "At a glance")
+        self.assertIn("Not known: no jobs export was read.", shown)
+        self.assertNotIn("Nothing is overdue", shown)
+
+
+class TestApplicationsWithNoIndex(DeskCase):
+    """The table drawn from the export when the manifest lists no applications index."""
+
+    def setUp(self):
+        super().setUp()
+        support.use_fixture(self.export, "export-jobs-deadline")
+
+    def rows(self, text):
+        return [[" ".join(words_of(c).split()) for c in re.findall(r"<td.*?</td>", r)] for r in re.findall(r"<tr>(<td.*?)</tr>", text, re.S)]
+
+    def test_open_ones_by_next_date_and_closed_ones_folded(self):
+        self.change(lambda d: set_apps(d, ["", "2099-03-20", "2099-03-12", "2099-03-02"], closed=(3,)))
+        self.change(lambda d: d["applications"][0].update(next_action=""))
+        opened, closed = panel(self.page(), "Applications").split("<details>")
+        self.assertEqual([r[1] for r in self.rows(opened)], ["Company 2", "Company 1", "Company 0"])
+        self.assertEqual([r[3] for r in self.rows(opened)][:2], ["2099-03-12 · Act 2", "2099-03-20 · Act 1"])
+        self.assertIn("<summary>Closed (1)</summary>", closed)
+        self.assertEqual([(r[1], r[3]) for r in self.rows(closed)], [("Company 3", "none")])
+        self.assertIn("No applications index is delivered", opened)
+        self.assertNotIn("No feed found", opened)
+
+    def test_the_sent_date_and_a_priority_only_when_one_is_named(self):
+        self.change(lambda d: set_apps(d, ["2099-03-12"]))
+        self.assertNotIn("<th>Priority</th>", panel(self.page(), "Applications"))
+        self.change(lambda d: d["applications"][0].update(priority="P1", sent_at="2099-02-03"))
+        shown = panel(self.page(), "Applications")
+        self.assertIn("<th>Priority</th>", shown)
+        self.assertEqual(self.rows(shown)[0][5:7], ["P1", "2099-02-03"])
+
+    def test_an_empty_priority_names_no_column(self):
+        self.change(lambda d: (set_apps(d, ["2099-03-12"]), d["applications"][0].update(priority="")))
+        self.assertNotIn("<th>Priority</th>", panel(self.page(), "Applications"))
+
+    def test_every_name_is_escaped_and_isolated(self):
+        support.unruled(self)  # intake refuses this name first: the page's own escaping is what is tested
+        self.change(lambda d: (set_apps(d, ["2099-03-12"]), d["applications"][0].update(employer_canonical="<b>Co</b>")))
+        shown = panel(self.page(), "Applications")
+        self.assertIn("<bdi>&lt;b&gt;Co&lt;/b&gt;</bdi>", shown)
+        self.assertNotIn("<b>Co", shown)
+
+    def test_a_version_2_id_is_not_shown_without_an_index(self):
+        support.use_fixture(self.export, "export-v2")
+        path = self.export / "manifest.json"
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        doc["feeds"] = [f for f in doc["feeds"] if f["schema"] not in ("applications-index", "trail", "application-steps")]
+        path.write_text(json.dumps(doc), encoding="utf-8")
+        listed = {f["file"] for f in doc["feeds"]} | {"manifest.json"}
+        for extra in [p for p in self.export.iterdir() if p.name not in listed]:
+            support.move_out(self.export, extra.name)
+        shown = panel(self.page(), "Applications")
+        self.assertEqual({r[0] for r in self.rows(shown)}, {"not checked"})
+        self.assertNotRegex(self.page(), r"A4071|A0382|R4071|R2915")
+
+    def test_an_index_that_is_listed_and_refused_is_not_papered_over(self):
+        support.use_fixture(self.export, "export-steps")
+        (self.export / "applications-index.csv").write_text("id\nA1\n", encoding="utf-8")
+        shown = panel(self.page(), "Applications")
+        self.assertIn("Refused.", shown)
+        self.assertNotIn("<table", shown)
+
+    def test_an_index_that_is_listed_and_missing_is_not_papered_over(self):
+        """The manifest lists the index and the export is there: the export's rows must not stand in for it."""
+        support.use_fixture(self.export, "export-steps")
+        (self.export / "applications-index.csv").unlink()
+        shown = panel(self.page(), "Applications")
+        self.assertIn("No feed found.", shown)
+        self.assertNotIn("<table", shown)
+
+
 class TestDue(DeskCase):
     def due(self):
         return panel(self.page(), "Due")
@@ -72,8 +270,9 @@ class TestDue(DeskCase):
     def rows(self):
         return [" ".join(words_of(x).split()) for x in re.findall(r"<li>(.*?)</li>", self.due())]
 
-    def test_it_is_the_first_block(self):
-        self.assertEqual(re.findall(r"<h3>(.*?)</h3>", self.page())[0], "Due")
+    def test_the_page_opens_on_the_top_lines_then_due_then_interviews(self):
+        self.assertEqual(re.findall(r"<h3>(.*?)</h3>", self.page())[:4],
+                         ["At a glance", "Due", "Jobs: pinned interviews", "Applications"])
 
     def test_overdue_today_and_undated_in_that_order_and_closed_left_out(self):
         self.change(lambda d: set_apps(d, ["", "2099-03-12", "2099-03-01", "2099-03-02"], closed=(3,)))
