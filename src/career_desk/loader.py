@@ -25,10 +25,10 @@ VOCAB_SCHEMA = "vocab"
 # A list in code and not "the file is there", so that a missing v2 schema refuses the feed
 # instead of quietly reading it as version 1.
 _HAS_V2 = frozenset({INDEX_SCHEMA, EXPORT_SCHEMA, STEPS_SCHEMA})
-# A view takes one export and one deadline: with two it can show neither, so no command exits 0.
+# A view takes one export, one deadline and one index: with two it can show neither, so no command exits 0.
 # Steps and vocab are not here: a second one of either is refused where it is read.
 # TODO(one-of): a new feed that a view takes exactly one of belongs here.
-_ONE_OF = (EXPORT_SCHEMA, "deadline")
+_ONE_OF = (EXPORT_SCHEMA, "deadline", INDEX_SCHEMA)
 # A manifest name is printed only when it is one of these; else the feed's position.
 # A list and not a shape: any lower-case word, a company's slug included, fits a shape.
 # A new kind of feed needs its name added here to be named in output.
@@ -309,18 +309,36 @@ def read_export(env=None, schema_dir=None):
             entry.fail("missing" if err.rule == "file missing" else "refused", err)
             if entry.file == _EXPORT_FILE and not entry.lacks_key:
                 _name_missing_key(root, entry, schema_dir)
+    _refuse_repeated_index(entries)
     _join(entries)
     _join_steps(entries)
     _join_vocab(entries)
     return root, entries
 
 
+def _refuse_repeated_index(entries):
+    """Two index entries: neither is read, since a view takes one (_ONE_OF). Each entry that reads gets the
+    reason second_feeds gives; one already refused keeps its own fault, which says more.
+    """
+    doubled = [err for err in second_feeds(entries) if err.rule == f"{INDEX_SCHEMA} feed"]
+    if doubled:
+        for e in entries:
+            if e.schema == INDEX_SCHEMA and e.state == "ok":
+                e.fail("refused", doubled[0])
+
+
+def _index_read(e):
+    """An index the join may take ids from: read, and with a stamp that reads (the page refuses the rest)."""
+    from .page import _parse_stamp  # imported here: page imports this module
+    return e.schema == INDEX_SCHEMA and e.state == "ok" and _parse_stamp(e.freshness) is not None
+
+
 def _join(entries):
     """A trail feed names its application (or in version 2 its role). Check it against the index ids."""
     rows = []
-    index_read = any(e.schema == INDEX_SCHEMA and e.state == "ok" for e in entries)
+    index_read = any(_index_read(e) for e in entries)
     for e in entries:
-        if e.schema == INDEX_SCHEMA and e.state == "ok":
+        if _index_read(e):
             rows.extend(e.rows)
     apps, roles = index_ids(rows)
     ids = {"application_id": apps, "role_id": roles}

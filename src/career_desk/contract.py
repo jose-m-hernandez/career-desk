@@ -374,10 +374,13 @@ def _check_short_label(value, where, seen):
         _refuse(where, "short label")
 
 
+def url_ok(value):
+    """True when a non-empty url passes the url rule: at most _URL_MAX characters, the https posting shape, no barred character."""
+    return bool(value) and len(value) <= _URL_MAX and _URL.fullmatch(value) is not None and not _URL_BARRED.intersection(value)
+
+
 def _check_url(value, where, seen):
-    if not value:
-        return
-    if len(value) > _URL_MAX or not _URL.fullmatch(value) or _URL_BARRED.intersection(value):
+    if value and not url_ok(value):
         _refuse(where, "url")
 
 

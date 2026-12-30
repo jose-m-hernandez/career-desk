@@ -1,8 +1,10 @@
 """Render the first page: one static index.html from the export, nothing else.
 
 Read-only on the export. Writes one file, <out>/index.html. No script, no
-remote file, no href: a link is drawn as text. Every cell is escaped. A stage
-is shown by its word (words.py) and kind as given. Times are shown in the
+remote file. The one href is a posting link from the applications index that
+passes the url rule (contract.url_ok); any other link is drawn as text. Every
+cell is escaped. A stage is shown by its word (words.py) and kind as given.
+Times are shown in the
 rendering machine's local zone.
 Names (company, role, employer, title) and evidence are each isolated in <bdi>,
 so a right-to-left value cannot reorder the text around it.
@@ -16,7 +18,7 @@ import secrets
 import sys
 from pathlib import Path
 
-from .contract import _OPAQUE_ID, Refusal
+from .contract import _OPAQUE_ID, Refusal, url_ok
 from .loader import (ENV_VAR, EXPORT_SCHEMA, INDEX_SCHEMA, TRAIL_SCHEMA, VOCAB_SCHEMA, export_dir, read_export,
                      second_feeds, trails_by_row)
 from .steps import STEPS_SCHEMA
@@ -262,6 +264,14 @@ def _td(value, cls=""):
     return f'<td class="{cls}">{e(value)}</td>' if cls else f"<td>{e(value)}</td>"
 
 
+def _link_cell(link):
+    """The posting link cell: an anchor only when the url rule passes, else the value as plain text."""
+    if not url_ok(link):
+        return _td(link, "linkish brk")
+    value = e(link)
+    return f'<td class="linkish brk"><a href="{value}" rel="noopener noreferrer">{value}</a></td>'
+
+
 def _table(head, body_rows, hint, cls=""):
     attr = f' class="{cls}"' if cls else ""
     heads = "".join(f"<th>{e(h)}</th>" for h in head)
@@ -339,10 +349,14 @@ def _pick(index_rows, trail_by_app, select):
     return index_rows[0]
 
 
-def _apps_panel(index, trail_by_app, selected, now, steps_by_id, export_ids):
+def _apps_panel(index, trail_by_app, selected, now, steps_by_id, export_by_id):
+    from .jobs_page import _Cells  # imported here: jobs_page imports this module's helpers
+    cells = _Cells()  # a priority is free text from the export: withheld the same way as on the desk's table
+    ranked_by_priority = any(export_by_id[row["id"]].get("priority") for row in index.rows if row["id"] in export_by_id)
     ranked, closed = [], []
     for position, row in enumerate(index.rows):
         trail = trail_by_app.get(row["id"])
+        app = export_by_id.get(row["id"], {})
         if trail is None:
             cell = '<td class="dim nw">no trail yet</td>'
         elif trail.state == "ok":
@@ -360,21 +374,24 @@ def _apps_panel(index, trail_by_app, selected, now, steps_by_id, export_ids):
             next_cell = _td_html(step[1], "brk")
         elif is_closed:
             next_cell = '<td class="dim">none</td>'
-        elif row["id"] in export_ids:  # the export has the row, and it is empty
+        elif row["id"] in export_by_id:  # the export has the row, and it is empty
             next_cell = '<td class="dim nw">no next step</td>'
         else:
             next_cell = '<td class="dim">next step not known</td>'
+        priority = _td_html(cells.text(app.get("priority")), "nw") if ranked_by_priority else ""
         html_row = (
             f'{tr_open}{_td(row["id"], "mono")}<td>{isolate(row["company"])}{tag}</td>'
-            f'{_td(stage_word(row["stage"]))}{next_cell}<td>{isolate(row["role"])}</td>{_td(row["last_change"], "nw")}{cell}'
-            f'{_td(row["link"], "linkish brk")}</tr>'
+            f'{_td(stage_word(row["stage"]))}{next_cell}<td>{isolate(row["role"])}</td>{priority}'
+            f'{_td_html(cells.text(app.get("sent_at")), "nw")}{_td(row["last_change"], "nw")}{cell}'
+            f'{_link_cell(row["link"])}</tr>'
         )
         if is_closed:
             closed.append(html_row)
         else:
             key = (0, *step[0], position) if step is not None else (1, False, datetime.date.max, position)
             ranked.append((key, html_row))
-    head = ["Id", "Company", "Stage", "Next step", "Role", "Last change", "Trail", "Link"]
+    head = ["Id", "Company", "Stage", "Next step", "Role", *(["Priority"] if ranked_by_priority else []),
+            "Sent", "Last change", "Trail", "Posting link"]
     if ranked:
         body = _table(head, [html_row for _, html_row in sorted(ranked)], "Scroll sideways for the trail and link columns.", "apps")
     else:
@@ -514,8 +531,10 @@ def build_page(env=None, schema_dir=None, now=None, select=None, incomplete=None
     else:
         trail_by_app = trails_by_row(entries, index.rows)
         selected = _pick(index.rows, trail_by_app, select)
-        export_ids = {ident for ident, _ in desk.export_rows(index.rows, model)} if model is not None else set()
-        parts.append(apps_mark(_apps_panel(index, trail_by_app, selected, now, desk.next_steps(index.rows, model), export_ids)))
+        export_by_id = {}  # each index id -> the first export row it matches, in file order
+        for ident, app in (desk.export_rows(index.rows, model) if model is not None else ()):
+            export_by_id.setdefault(ident, app)
+        parts.append(apps_mark(_apps_panel(index, trail_by_app, selected, now, desk.next_steps(index.rows, model), export_by_id)))
         if selected is None:
             parts.append(trail_mark(_panel("Trail", "Source: the manifest's trail files.", '<p class="quiet">No application rows, so no trail is shown.</p>')))
         else:

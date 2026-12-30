@@ -122,9 +122,11 @@ names the rule. On the page it does not name the contents of any cell.
   the feed and the entry's place, never a value from the file.
 - **Read-only.** It never writes to the export, and it refuses an `--out`
   folder inside the export.
-- **A static page.** The test suite checks that the output has no link, no
-  script, no external load. Cells are escaped. URL text in the tables is plain
-  text, not a link.
+- **A static page.** The page has no script and loads nothing from outside. A
+  posting link from the applications index is clickable when it passes the url
+  rule (`contract.url_ok`); the test suite checks that those are the only links.
+  Any other value is plain text, not a link, and an export-drawn table has no
+  link. Cells are escaped.
 - **Stale is stated.** A feed more than 14 days past its freshness stamp is
   marked stale on the page and in the plain read command's output; one dated more
   than a day after the run says "date is in the future", never "fresh". A feed whose
@@ -192,10 +194,13 @@ and exits 2:
   inside it (an application without `next_action`, say). The line names the key
   and ends ` in export.json`; the plain read and `dump` print the same line and
   exit 2.
-- **The manifest names two export feeds, or two deadline feeds.** The line reads
-  `the manifest names more than one export feed` (or `deadline feed`). The plain
-  read exits 2 with it too, unless a feed is itself refused, when it names that
-  first. `dump` exits 2 on both, and words the export one its own way.
+- **The manifest names two export feeds, two deadline feeds, or two applications
+  index feeds.** The line reads `the manifest names more than one export feed` (or
+  `deadline feed`, or `applications-index feed`). The plain read exits 2 with it
+  too, unless a feed is itself refused, when it names that first. `dump` exits 2
+  on both, and words the export one its own way. With two index feeds neither is
+  read: both are refused with that line, and the page's Applications table says
+  Refused.
 
 `render` does not exit 0 either when the manifest is refused or missing (an
 unknown `schema_version`, say). It writes the empty page, prints the line the
