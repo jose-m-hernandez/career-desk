@@ -382,7 +382,7 @@ def _apps_panel(index, trail_by_app, selected, now, steps_by_id, export_by_id):
         html_row = (
             f'{tr_open}{_td(row["id"], "mono")}<td>{isolate(row["company"])}{tag}</td>'
             f'{_td(stage_word(row["stage"]))}{next_cell}<td>{isolate(row["role"])}</td>{priority}'
-            f'{_td_html(cells.text(app.get("sent_at")), "nw")}{_td(row["last_change"], "nw")}{cell}'
+            f'{_td_html(cells.text(app.get("sent_at")), "nw")}{_td_html(cells.text(app.get("latest_stage_at")), "nw")}{cell}'
             f'{_link_cell(row["link"])}</tr>'
         )
         if is_closed:
@@ -391,7 +391,7 @@ def _apps_panel(index, trail_by_app, selected, now, steps_by_id, export_by_id):
             key = (0, *step[0], position) if step is not None else (1, False, datetime.date.max, position)
             ranked.append((key, html_row))
     head = ["Id", "Company", "Stage", "Next step", "Role", *(["Priority"] if ranked_by_priority else []),
-            "Sent", "Last change", "Trail", "Posting link"]
+            "Sent", "Last event", "Trail", "Posting link"]
     if ranked:
         body = _table(head, [html_row for _, html_row in sorted(ranked)], "Scroll sideways for the trail and link columns.", "apps")
     else:

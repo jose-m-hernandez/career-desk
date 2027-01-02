@@ -633,12 +633,12 @@ def applications_panel(entry, model, now):
                f'{P._td_html(cells.text(stage_word(app["latest_stage"])))}{next_cell}'
                f'{P._td_html(cells.name(app.get("title_canonical")))}'
                f'{P._td_html(cells.text(app.get("priority")), "nw") if ranked else ""}'
-               f'{P._td_html(cells.text(app.get("sent_at")), "nw")}{P._td_html(cells.text(app.get("last_changed")), "nw")}</tr>')
+               f'{P._td_html(cells.text(app.get("sent_at")), "nw")}{P._td_html(cells.text(app.get("latest_stage_at")), "nw")}</tr>')
         if over:
             closed.append(row)
         else:
             opened.append(((step is None, step[0][1] if step else (True, datetime.date.max), position), row))
-    head = ["Id", "Company", "Stage", "Next step", "Role", *(["Priority"] if ranked else []), "Sent", "Last change"]
+    head = ["Id", "Company", "Stage", "Next step", "Role", *(["Priority"] if ranked else []), "Sent", "Last event"]
     if opened:
         body = P._table(head, [row for _, row in sorted(opened)], "Scroll sideways for the date columns.", "apps")
     else:

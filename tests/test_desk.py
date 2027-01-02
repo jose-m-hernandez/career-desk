@@ -405,6 +405,24 @@ class TestApplications(DeskCase):
         self.change(lambda d: d["applications"][0].update(priority="P1"))
         self.assertEqual(cells_of("A0382")["Priority"], "\u2013")  # a row that names none shows a dash
 
+    def test_last_event_is_the_stage_date_and_never_the_change_date(self):
+        def cells():
+            shown = panel(self.page(), "Applications")
+            heads = re.findall(r"<th>(.*?)</th>", shown)
+            rows = [re.findall(r"<td[^>]*>(.*?)</td>", r, re.S) for r in re.findall(r"<tr[^>]*>(<td.*?)</tr>", shown, re.S)]
+            return {r[0]: dict(zip(heads, [re.sub(r"<[^>]+>", "", c) for c in r])) for r in rows}
+
+        def differ(doc):
+            doc["applications"][0].update(latest_stage_at="2099-01-05", last_changed="2099-03-09")
+
+        self.index([("A4071", "applied"), ("A9999", "applied")])  # the export has no A9999; change date 2099-03-01
+        self.change(differ)
+        self.assertEqual(cells()["A4071"]["Last event"], "2099-01-05")
+        self.assertEqual(cells()["A9999"]["Last event"], "\u2013")
+        support.use_fixture(self.export, "export-jobs-deadline")  # no index: the table drawn from the export
+        self.change(lambda d: (set_apps(d, [""]), differ(d)))
+        self.assertEqual(cells()["A1000"]["Last event"], "2099-01-05")
+
     def next_cells(self):
         row = '<td class="mono">([AR][0-9]+)</td><td>.*?</td><td>.*?</td><td[^>]*>(.*?)</td>'
         return dict(re.findall(row, panel(self.page(), "Applications")))
