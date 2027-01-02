@@ -56,8 +56,8 @@ work-search action.
 
 ## Applications
 
-Drawn from the applications index, with the next step, the sent date and the
-priority added from the jobs export.
+Drawn from the applications index, with the next step, the sent date, the last
+event date and the priority added from the jobs export.
 
 - **Order:** open ones first, by next date, then those with no next step. Closed
   ones fold under "Closed (N)".
@@ -67,17 +67,20 @@ priority added from the jobs export.
   acts: …" and is listed with the undated steps.
 - **Stage** is shown by a word. A code the Desk has no word for shows as the code.
 - **Priority** gets a column when at least one row names one.
+- **Last event** is the date of the latest stage in the export. It is a dash where
+  the export has no application for the row or gives no date. The index's
+  `last_change` is not drawn.
 - **Posting link** is clickable. The index check already refused any link that
   fails the [url rule](contract.md#csv-feeds), so an empty cell is the only other
   case.
 - **Trail** says how many rows the trail has, or "no trail yet".
 
 **Without an index.** When the manifest lists no `applications-index.csv`, the
-table is drawn from the export's own rows and says so. It has the sent date, and
-a priority when the export names one, but no link and no trail, because the
-export carries neither. A version 2 id reads "not checked" there. An index that
-is listed but missing or refused is still shown as missing or refused, never
-replaced by the export's rows.
+table is drawn from the export's own rows and says so. It has the sent date, the
+last event date, and a priority when the export names one, but no link and no
+trail, because the export carries neither. A version 2 id reads "not checked"
+there. An index that is listed but missing or refused is still shown as missing or
+refused, never replaced by the export's rows.
 
 ## Jobs: stage funnel
 
